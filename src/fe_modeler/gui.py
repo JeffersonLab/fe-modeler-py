@@ -1,0 +1,597 @@
+import math
+import sys
+import traceback
+from datetime import datetime
+from typing import Optional, List, Dict
+
+import matplotlib
+from PySide6.QtCore import QDateTime, Slot, Signal, QObject, QRunnable, QThreadPool, Qt, QThread
+from PySide6.QtWidgets import QMainWindow, QVBoxLayout, QWidget, QLabel, QGridLayout, QComboBox, \
+    QDateTimeEdit, QPlainTextEdit, QDoubleSpinBox, QPushButton, QHBoxLayout, QTabWidget
+import pyqtgraph as pg
+import numpy as np
+from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
+from matplotlib.figure import Figure
+from pyqtgraph import SpotItem
+
+from app_model import State
+import model
+from optimizers import run_nsga2
+
+
+class MainWindow(QMainWindow):
+
+    def __init__(self):
+        super().__init__()
+
+        self.setWindowTitle("The FEminizer")
+        self.setMinimumWidth(1500)
+
+        # Make the message window
+        self.message_widget = LogWidget()
+
+        # Make the input and controls widget
+        self.input_widget = InputWidget()
+        self.input_widget.notify.connect(self.message_widget.appendPlainText)
+        self.controls_widget = RunWidget()
+        self.controls_widget.notify.connect(self.message_widget.appendPlainText)
+        self.input_widget.start.connect(lambda: self.controls_widget.setEnabled(False))
+        self.input_widget.finish.connect(lambda: self.controls_widget.setEnabled(True))
+
+        self.layout = QGridLayout()
+        self.layout.addWidget(self.input_widget, 0, 0)
+        self.layout.addWidget(self.controls_widget, 0, 1)
+        self.layout.addWidget(self.message_widget, 0, 2)
+
+        # Make the objective panel and hook it to the run panel updates
+        self.objective_panel = ObjectivePanel()
+        self.objective_panel.notify.connect(self.message_widget.appendPlainText)
+        self.controls_widget.runDone.connect(self.objective_panel.update_plots)
+
+        # make the absolute gradient panel and hook it to the objective panel updates
+        self.neutron_panel = SolutionDetailPanel(kind="neutron", label_text="Absolute Neutron Dose Rates")
+        self.gamma_panel = SolutionDetailPanel(kind="gamma", label_text="Absolute Gamma Dose Rates")
+        self.abs_panel = SolutionDetailPanel(kind="gradient", label_text="Absolute Gradients")
+        self.abs_panel.notify.connect(self.message_widget.appendPlainText)
+        self.delta_panel = SolutionDetailPanel(kind="gradient", label_text="Gradient Deltas", relative=True)
+        self.delta_panel.notify.connect(self.message_widget.appendPlainText)
+        self.objective_panel.solutionClicked.connect(self.neutron_panel.update_plots)
+        self.objective_panel.solutionClicked.connect(self.gamma_panel.update_plots)
+        self.objective_panel.solutionClicked.connect(self.abs_panel.update_plots)
+        self.objective_panel.solutionClicked.connect(self.delta_panel.update_plots)
+
+
+        self.layout.addWidget(self.objective_panel, 1, 0, 1, 3)
+        self.layout.addWidget(self.neutron_panel, 2, 0 ,1, 3)
+        self.layout.addWidget(self.gamma_panel, 3, 0 ,1, 3)
+        self.layout.addWidget(self.abs_panel, 4, 0, 1, 3)
+        self.layout.addWidget(self.delta_panel, 5, 0, 1, 3)
+
+        self.setLayout(self.layout)
+        self.widget = QWidget()
+        self.widget.setLayout(self.layout)
+        self.setCentralWidget(self.widget)
+        self.setEnabled(False)
+
+
+class FEWidget(QWidget):
+    """A class that defines commonly used functionality for 'top-level' panels in this GUI."""
+    notify = Signal(str)
+
+    def __init__(self):
+        super().__init__()
+
+    @Slot()
+    def send_notification(self, msg: str):
+        self.notify.emit(f"{datetime.now().strftime('%Y-%m-%d %H:%M:%S.%f')[:-5]}   {msg}")
+
+
+class SolutionDetailPanel(FEWidget):
+    """A widget for displaying the absolute gradients in the linac for a particular candidate solution"""
+
+    def __init__(self, label_text:str, kind: str, relative: bool = False):
+        super().__init__()
+
+        self.layout = QHBoxLayout()
+        self.layout.setContentsMargins(4, 2, 4, 2)
+        self.relative = relative
+        self.layout.addWidget(QLabel(label_text))
+        self.kind = kind
+        if kind not in ('gradient', 'neutron', 'gamma'):
+            raise ValueError(f"Unsupported kind value '{kind}'")
+
+        self.g_layout = pg.GraphicsLayoutWidget()
+        self.layout.addWidget(self.g_layout)
+        self.setLayout(self.layout)
+
+    @Slot(int)
+    def update_plots(self, solution: int):
+        if self.kind == "gradient":
+            self.update_gradient_plot(solution)
+        elif self.kind == "neutron":
+            self.update_radiation_plot(solution)
+        elif self.kind == "gamma":
+            self.update_radiation_plot(solution)
+
+    def update_radiation_plot(self, solution: int):
+        solution_info = State().get_solution_info()
+        if self.kind == 'neutron':
+            all_labels = solution_info['output_names']
+            columns = [i for i in range(len(all_labels)) if "_nDsRt" in all_labels[i]]
+            x_labels = [all_labels[i] for i in columns]
+            x = np.array([solution_info['solution_outputs'][solution, i] for i in columns])
+            x_init = np.array([solution_info['output_init'][i] for i in columns])
+            xmin = min(np.min(x), np.min(x_init))
+            xmin = xmin - xmin * 0.05
+            xmax = max(np.max(x), np.max(x_init))
+            xmax = xmax + xmax * 0.05
+            color = (128, 128, 128)
+            label_text = "Neutron Dose (rem/h)"
+            if self.relative:
+                label_text = "Neutron Change (rem/h)"
+                x = x - x_init
+                xmin = np.min(x)
+                xmax = np.max(x)
+        elif self.kind == 'gamma':
+            all_labels = solution_info['output_names']
+            columns = [i for i in range(len(all_labels)) if "_gDsRt" in all_labels[i]]
+            x_labels = [all_labels[i] for i in columns]
+            x = np.array([solution_info['solution_outputs'][solution, i] for i in columns])
+            x_init = np.array([solution_info['output_init'][i] for i in columns])
+            xmin = min(np.min(x), np.min(x_init))
+            xmin = xmin - xmin * 0.05
+            xmax = max(np.max(x), np.max(x_init))
+            xmax = xmax + xmax * 0.05
+            color = 'g'
+            label_text = "Gamma Dose (rem/h)"
+            if self.relative:
+                label_text = "Gamma Change (rem/h)"
+                x = x - x_init
+                xmin = np.min(x)
+                xmax = np.max(x)
+        else:
+            raise ValueError("Unsupported 'kind' parameter")
+
+        # TODO: What if a cavity was skipped?  Need a placeholder mechanism
+        # TODO: Need to query zone/cavity names from State
+
+        # We want to present the data as though it were categorical.  Seems in pyqtgraph you have to manually do the
+        # mapping between the numerical coordinates and the string names.
+        x_tick_numbers = [i+1 for i in range(len(x_labels))]
+        x_tick_strings = [label[3:7] for label in x_labels]
+        x_ticks = [dict(zip(x_tick_numbers, x_tick_strings)).items()]
+        string_axis = pg.AxisItem(orientation='bottom')
+        string_axis.setTicks(x_ticks)
+
+        p = self.g_layout.ci.getItem(0, 0)
+        if p is None:
+            p = self.g_layout.addPlot(row=0, col=0, axisItems={'bottom': string_axis})
+        else:
+            # Clear all the plotItems on the layout since we're about to redraw them.  This approach reduced
+            # on screen jitter vs dropping the entire layout and recreating.
+            p.clear()
+
+        if self.relative:
+            b = pg.BarGraphItem(x=x_tick_numbers, height=x, width=0.8, brush=color)
+            p.addItem(b)
+
+        else:
+            b = pg.BarGraphItem(x=x_tick_numbers, height=x, width=0.8, brush=color)
+            b1 = pg.BarGraphItem(x=x_tick_numbers, y0=x_init, height=0.1, width=0.8, brush='y',
+                                 pen='y', alpha=0.5)
+            p.addItem(b)
+            p.addItem(b1)
+
+        p.setLabel("left", text=label_text)
+        p.setXRange(0.5, len(x) + 0.5)
+        p.setYRange(xmin, xmax)
+        p.showGrid(y=True)
+        # p.setTitle(f"{self.kind}")
+
+    def update_gradient_plot(self, solution: int):
+        solution_info = State().get_solution_info()
+        x = solution_info['solution_set'][solution, :]
+        x_labels = solution_info['input_names']
+        x_init = solution_info['input_init']
+        xmin = 0
+        xmax = 25
+        label_text = "Gradient (MV/m)"
+        if self.relative:
+            label_text = "Gradient Change (MV/m)"
+            x = x - x_init
+            xmin = solution_info['xl'][0] - x_init[0]
+            xmax = solution_info['xu'][0] - x_init[0]
+
+        # TODO: What if a cavity was skipped?  Need a placeholder mechanism
+        # TODO: Need to query zone/cavity names from State
+        bars_per_chart = 8
+        x_ticks = np.arange(1, bars_per_chart + 1)
+        for i in range(math.ceil(len(x) / bars_per_chart)):
+            p = self.g_layout.ci.getItem(0, i)
+            if p is None:
+                p = self.g_layout.addPlot(row=0, col=i)
+            else:
+                # Clear all the plotItems on the layout since we're about to redraw them.  This approach reduced
+                # on screen jitter vs dropping the entire layout and recreating.
+                p.clear()
+
+            start = i * bars_per_chart
+            end = start + bars_per_chart
+
+            if self.relative:
+                b = pg.BarGraphItem(x=x_ticks, height=x[start:end], width=0.8, brush='r')
+                p.addItem(b)
+
+            else:
+                b = pg.BarGraphItem(x=x_ticks, height=x[start:end], width=0.8, brush='r')
+                b1 = pg.BarGraphItem(x=x_ticks, y0=x_init[start:end], height=0.1, width=0.8, brush='y',
+                                     pen='y', alpha=0.5)
+                p.addItem(b)
+                p.addItem(b1)
+
+            if i != 0:
+                # Hide the vertical numbers since the plots will share the same y-axis
+                p.showAxes(selection=(True, False, False, True), showValues=(False, False, False, True))
+            else:
+                if self.relative:
+                    p.setLabel("left", text=label_text)
+                else:
+                    p.setLabel("left", text=label_text)
+
+            p.setXRange(1, 8)
+            p.setYRange(xmin, xmax)
+            p.showGrid(y=True)
+            p.setTitle(f"{x_labels[start][0:4]}")
+
+class ObjectivePanel(FEWidget):
+    # A solution was clicked on one of the objective plots.  Signal includes the index of the solution.
+    solutionClicked = Signal(int)
+
+    # def __init__(self, abs_panel: GradientPanel, delta_panel: FEWidget):
+    def __init__(self):
+
+        super().__init__()
+        # self.delta_panel = delta_panel
+        self.obj_layout = QVBoxLayout()
+        self.obj_layout.setContentsMargins(4, 2, 4, 2)
+        self.obj_layout.addWidget(QLabel("Objectives"))
+        self.g_layout = pg.GraphicsLayoutWidget()
+        self.obj_layout.addWidget(self.g_layout)
+        self.setMinimumHeight(200)
+        self.setLayout(self.obj_layout)
+        self.selected_solution: Optional[int] = None
+        # highlighted = (yellow, orange, alpha=1), default = (blue, green, alpha=0.5)
+        self.colors = {'hl': [(255, 255, 0, 128), (255, 165, 0, 255)], 'def': [(0, 0, 255, 128), (0, 128, 0, 255)]}
+
+    @Slot()
+    def update_plots(self, *args, **kwargs):
+        # def plot_results_outputs(F, f_init, objective_labels):
+        solution_info = State().get_solution_info()
+        F = solution_info['fitness_set']
+        obj_names = solution_info['objective_names']
+        # F = State().get_candidate_fitness()
+        if F is None:
+            self.send_notification("Error plotting fitness.  candidate_fitness is None")
+            return
+
+        num_objs = F.shape[1]
+        plot_idx = 0
+        last = None
+        for i in range(num_objs):
+            for j in range(num_objs):
+                if j > i:
+                    p = self.g_layout.ci.getItem(0, plot_idx)
+                    if p is None:
+                        p = self.g_layout.addPlot(row=0, col=plot_idx)
+                    else:
+                        # Clear all the plotItems on the layout since we're about to redraw them.  This approach reduced
+                        # on screen jitter vs dropping the entire layout and recreating.
+                        p.clear()
+
+                    p.setLabel("bottom", text=obj_names[i])
+                    p.setLabel("left", text=obj_names[j])
+                    # 'left': {'text': obj_names[j]}, 'bottom': {'text': }})
+                    scatter = pg.ScatterPlotItem(hoverable=True)
+                    # Pen is outline, brush is fill.  At least that's the simple view.
+                    scatter.addPoints(F[:, i], F[:, j], brush=self.colors['def'][0], pen=self.colors['def'][1])
+                    scatter.sigClicked.connect(self.solution_clicked)
+
+                    p.addItem(scatter)
+                    p.showGrid(x=True, y=True)
+                    plot_idx += 1
+                    last = scatter
+
+        if last is not None:
+            last.sigClicked.emit(last, last.points(), None)
+
+    @Slot()
+    def solution_clicked(self, plot, points, ev):
+
+        # If multiple points were clicked (e.g., zoomed out overlap), just take the first one.
+        if len(points) > 0:
+            point = points[0]
+            solution = point.index()
+
+            # This returns a list of PlotItems
+            for pi in self.g_layout.ci.items:
+                for scatter in pi.listDataItems():
+                    self.change_selected_point(point.index(), scatter)
+
+            # Update the selected solution index and notify other widgets
+            self.selected_solution = point.index()
+            self.solutionClicked.emit(self.selected_solution)
+
+    def change_selected_point(self, index: int, plot: pg.ScatterPlotItem):
+        """Change which point appears selected on a single plot.  Don't change the self.selected_solution."""
+        point = plot.points()[index]
+        if self.selected_solution is not None:
+            old = plot.points()[self.selected_solution]
+            old.setSize(point.size())
+            old.setBrush(point.brush())
+            old.setPen(point.pen())
+        point.setSize(15)
+        point.setBrush(self.colors['hl'][0])
+        point.setPen(self.colors['hl'][1])
+
+
+class LogWidget(QPlainTextEdit):
+    """A widget for displaying messages from the application."""
+
+    def __init__(self):
+        super().__init__()
+        self.setReadOnly(True)
+        self.appendPlainText(f"{datetime.now().strftime('%Y-%m-%d %H:%M:%S.%f')[:-5]}   Initializing application")
+
+
+class RunWidget(FEWidget):
+    """A widget that encapsulates the logic for running an optimization job."""
+
+    runDone = Signal()
+
+    def __init__(self):
+        super().__init__()
+        self.layout = QVBoxLayout()
+        self.run_btn = QPushButton("Run")
+        self.run_btn.clicked.connect(self.run_optimization)
+        self.status_label = QLabel()
+
+        self.layout.addWidget(self.run_btn)
+        self.layout.addWidget(self.status_label)
+
+        self.setLayout(self.layout)
+
+    @Slot()
+    def run_finished(self):
+        self.run_btn.setEnabled(True)
+
+    @Slot()
+    def run_result(self, obj: object):
+        self.send_notification("Optimization completed without error")
+        self.runDone.emit()
+
+    @Slot()
+    def run_error(self, err_obj):
+        self.send_notification(f"Optimization failed. {err_obj[0]}: {err_obj[1]}\n{err_obj[2]}")
+
+    @Slot()
+    def run_optimization(self, *args, **kwargs):
+        self.send_notification("Running optimization")
+        self.run_btn.setEnabled(False)
+
+        worker = Worker(State().run_nsga2)
+        worker.signals.finished.connect(self.run_finished)
+        worker.signals.error.connect(self.run_error)
+        worker.signals.result.connect(self.run_result)
+        worker.signals.result.connect(self.runDone)
+        QThreadPool.globalInstance().start(worker)
+
+
+class InputWidget(FEWidget):
+    """A class the encapsulates a widget for specifying high level input parameters."""
+    start = Signal()
+    finish = Signal()
+
+    def __init__(self):
+        super().__init__()
+
+        self.input_layout = QGridLayout()
+
+        # Set up the input fields.
+        self.linac_selector = QComboBox()
+        self.linac_selector.addItems(["NL", "SL"])
+
+        self.date_selector = QDateTimeEdit(QDateTime.currentDateTime())
+        self.date_selector.setDisplayFormat("yyyy-MM-dd HH:mm:ss")
+
+        self.deployment_selector = QComboBox()
+        self.deployment_selector.addItems(["ops", "history", "opsfb"])
+
+        self.lower_selector = QDoubleSpinBox()
+        self.lower_selector.setRange(-100, 100)
+        self.lower_selector.setDecimals(1)
+        self.lower_selector.setSingleStep(0.1)
+        self.lower_selector.setValue(-3)
+
+        self.upper_selector = QDoubleSpinBox()
+        self.upper_selector.setRange(-100, 100)
+        self.upper_selector.setDecimals(1)
+        self.upper_selector.setSingleStep(0.1)
+        self.upper_selector.setValue(0.5)
+
+        self.apply_button = QPushButton()
+        self.apply_button.setText("Apply")
+        self.apply_button.clicked.connect(self.params_updated)
+
+        self.plot_button = QPushButton()
+        self.plot_button.setText("Characterize")
+        self.plot_button.clicked.connect(self.show_characterization_plot)
+
+        self.plot_button = QPushButton()
+        self.plot_button.setText("Get CAPUTs")
+        self.plot_button.clicked.connect(self.show_caput_file)
+
+        # Set up the layout
+        self.input_layout.addWidget(QLabel("Linac"), 0, 0)
+        self.input_layout.addWidget(self.linac_selector, 0, 1)
+        self.input_layout.addWidget(QLabel("Config Date"), 1, 0)
+        self.input_layout.addWidget(self.date_selector, 1, 1)
+        self.input_layout.addWidget(QLabel("MYA Deployment"), 2, 0)
+        self.input_layout.addWidget(self.deployment_selector, 2, 1)
+        self.input_layout.addWidget(QLabel("Gradient Delta Upper Bound"), 0, 2)
+        self.input_layout.addWidget(self.upper_selector, 0, 3)
+        self.input_layout.addWidget(QLabel("Gradient Delta Lower Bound"), 1, 2)
+        self.input_layout.addWidget(self.lower_selector, 1, 3)
+        self.input_layout.addWidget(self.apply_button, 3, 3)
+        self.input_layout.addWidget(self.plot_button, 4, 3)
+        self.setLayout(self.input_layout)
+
+        # Keep a reference to the sometimes show characterization plot window so that it can persis
+        self.plot_window = None
+
+        # Load the current values of the selector widgets into the model
+        # self.params_updated()
+
+    def post_error(self, error):
+        """Log an error message if there was trouble processing input params"""
+        exectype, value, format_exc = error
+        self.send_notification(f"Error processing inputs.  {exectype}: {value}\n{format_exc}")
+        self.apply_button.setEnabled(True)
+
+    def update_fe_problem(self, result):
+        """Update the application's FEProblem object based on the new inputs"""
+        self.send_notification("Updating FEProblem definition")
+        worker = Worker(State().initialize_fe_problem)
+        worker.signals.error.connect(self.post_error)
+        worker.signals.finished.connect(lambda: self.send_notification(f"FEProblem update done."))
+        QThreadPool.globalInstance().start(worker)
+        self.apply_button.setEnabled(True)
+
+    @Slot()
+    def update_done(self):
+        self.send_notification(f"Done updating FEProblem")
+        self.apply_button.setEnabled(True)
+        self.finish.emit()
+
+    @Slot()
+    def params_updated(self, *args, **kwargs):
+        """Slot for when any widget updates a parameter value.
+
+        This is lower performance, but simplifies the code.
+        """
+        self.start.emit()
+        self.apply_button.setEnabled(False)
+        self.send_notification("Updating input parameters.")
+        try:
+            State().set_query_parameters(linac=self.linac_selector.currentText(),
+                                         mya_deployment=self.deployment_selector.currentText(),
+                                         gset_lbound=self.lower_selector.value(),
+                                         gset_ubound=self.upper_selector.value(),
+                                         config_datetime=self.date_selector.dateTime().toPython())
+        except:
+            self.send_notification("Error processing input fields")
+            self.apply_button.setEnabled(True)
+        else:
+            self.send_notification("Done processing input fields")
+            self.send_notification("Updating FEProblem definition")
+
+            worker = Worker(State().initialize_fe_problem)
+            worker.signals.finished.connect(self.update_done)
+            # worker.signals.finished.connect(lambda: self.send_notification(f"Done updating FEProblem"))
+            # worker.signals.finished.connect(lambda: self.apply_button.setEnabled(True))
+            worker.signals.error.connect(
+                lambda x: self.send_notification(f"Error updating problem. {x[0]}: {x[1]}\n{x[2]}"))
+            QThreadPool.globalInstance().start(worker)
+
+    @Slot()
+    def show_characterization_plot(self):
+        if State().is_fe_problem_ready():
+            try:
+                fig_n, fig_g = State().get_characterization_plots()
+            except Exception as ex:
+                self.send_notification(f"Error getting characterization plots: {ex}")
+        else:
+            self.send_notification(f"Error getting characterization plots. FEProblem not initialized.")
+
+        self.plot_window = PlotWindow("Characterization Plots", figs={'neutron': fig_n, 'gamma': fig_g})
+        self.plot_window.show()
+
+    @Slot()
+    def show_caput_file(self):
+        if State().is_fe_problem_ready():
+            try:
+                self.
+
+class PlotWindow(QTabWidget):
+    """This window will display plots of interest without blocking the main application window.
+
+    This will display one matplotlib Figure per tab.  The keys of figs will be tab names.
+    """
+
+    def __init__(self, title: str, figs: Dict[str, Figure]):
+        super().__init__()
+        self.setWindowTitle(title)
+
+        matplotlib.use("Qt5Agg")
+
+        for fig in figs.keys():
+            self.addTab(FigureCanvasQTAgg(figs[fig]), fig)
+
+class WorkerSignals(QObject):
+    """Define signals used by worker threads.  Reminder: Can only be emitted by QObject, not QRunnable.
+
+    Emitting these signals from the worker thread appears to have trouble if they connect to both lambda functions and
+    other signals.  In this case signals that fire after the connected signal are not seen.  To fix this, make sure
+    to use slots that are standard python functions/methods that are decorated with @Slot(...), built-in QObject slots,
+    or Qt Signals.
+
+    Supported Signals
+
+    finished: None, when thread finished
+    error: Tuple[exectype, value, traceback.format_exc()]
+    result: Any, object data returned from job
+    progress: int, reflect percentage complete as reported by the task function
+    """
+
+    finished = Signal()
+    error = Signal(tuple)
+    result = Signal(object)
+    progress = Signal(int)
+
+
+class Worker(QRunnable):
+    """Worker thread.  Use QRunnable"""
+
+    def __init__(self, fn: callable, *args, **kwargs):
+        """Initialize the worker
+
+        Args:
+            args: passed to fn
+            kwargs: passed to fn
+        """
+        super().__init__()
+        self.fn = fn
+        self.args = args
+        self.kwargs = kwargs
+        self.signals = WorkerSignals()
+
+        # The task function must manage the progress signal
+        # self.kwargs['progress_callback'] = self.signals.progress
+
+    @Slot()
+    def run(self):
+        """Initialize and run the task function"""
+
+        try:
+            # Run the task
+            result = self.fn(*self.args, **self.kwargs)
+        except:
+            # Fail - print exceptions to the console and return exc info over signal
+            traceback.print_exc()
+            exctype, value = sys.exc_info()[:2]
+            self.signals.error.emit((exctype, value, traceback.format_exc()))
+        else:
+            # Success - return the data, if any
+            self.signals.result.emit(result)
+        finally:
+            # Finished - Let everyone know the job is all done either way.
+            self.signals.finished.emit()
