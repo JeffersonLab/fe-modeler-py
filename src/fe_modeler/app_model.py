@@ -38,6 +38,7 @@ class State:
             self.candidate_solutions = None
             self.candidate_fitness = None
             self.candidate_outputs = None
+            self.selected_solution_index = None
 
     def __init__(self):
         with self.lock:
@@ -118,3 +119,11 @@ class State:
     def is_fe_problem_ready(self):
         with self.lock:
             return self.instance.fe_problem_ready
+
+    def set_selected_solution(self, index: int):
+        with self.lock:
+            self.instance.selected_solution_index = index
+
+    def get_selected_solution(self):
+        with self.lock:
+            return self.instance.selected_solution_index
