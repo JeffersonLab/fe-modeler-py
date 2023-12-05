@@ -150,7 +150,7 @@ class FEProblem(ElementwiseProblem):
     def __init__(self, model_name: str, cavities: Dict[str, Cavity],
                  obj_names: Tuple[str] = ('Total N. (rem/h)', 'Total G. (rem/h)', 'Gradient Loss (MV/m)'),
                  n_obj: int = 3, n_ieq_constr: int = 2,
-                 max_gradient_gain: float = 20.0, max_gradient_loss: float = 20.0):
+                 max_gradient_gain: float = 1.0, max_gradient_loss: float = 1.0):
 
         if len(obj_names) != n_obj:
             raise ValueError("Number of objectives does not match number of objective names")
