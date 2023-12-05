@@ -7,7 +7,7 @@ from typing import Optional, List, Dict
 import matplotlib
 from PySide6.QtCore import QDateTime, Slot, Signal, QObject, QRunnable, QThreadPool, Qt, QThread
 from PySide6.QtWidgets import QMainWindow, QVBoxLayout, QWidget, QLabel, QGridLayout, QComboBox, \
-    QDateTimeEdit, QPlainTextEdit, QDoubleSpinBox, QPushButton, QHBoxLayout, QTabWidget
+    QDateTimeEdit, QPlainTextEdit, QDoubleSpinBox, QPushButton, QHBoxLayout, QTabWidget, QDialog
 import pyqtgraph as pg
 import numpy as np
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
@@ -49,11 +49,11 @@ class MainWindow(QMainWindow):
         self.controls_widget.runDone.connect(self.objective_panel.update_plots)
 
         # make the absolute gradient panel and hook it to the objective panel updates
-        self.neutron_panel = SolutionDetailPanel(kind="neutron", label_text="Absolute Neutron Dose Rates")
-        self.gamma_panel = SolutionDetailPanel(kind="gamma", label_text="Absolute Gamma Dose Rates")
-        self.abs_panel = SolutionDetailPanel(kind="gradient", label_text="Absolute Gradients")
+        self.neutron_panel = SolutionDetailPanel(kind="neutron", label_text="Abs N.\n(rem/h)")
+        self.gamma_panel = SolutionDetailPanel(kind="gamma", label_text="Abs G.\n(rem/h)")
+        self.abs_panel = SolutionDetailPanel(kind="gradient", label_text="MV/m\n(abs)")
         self.abs_panel.notify.connect(self.message_widget.appendPlainText)
-        self.delta_panel = SolutionDetailPanel(kind="gradient", label_text="Gradient Deltas", relative=True)
+        self.delta_panel = SolutionDetailPanel(kind="gradient", label_text="MV/m\n(del)", relative=True)
         self.delta_panel.notify.connect(self.message_widget.appendPlainText)
         self.objective_panel.solutionClicked.connect(self.neutron_panel.update_plots)
         self.objective_panel.solutionClicked.connect(self.gamma_panel.update_plots)
@@ -95,7 +95,9 @@ class SolutionDetailPanel(FEWidget):
         self.layout = QHBoxLayout()
         self.layout.setContentsMargins(4, 2, 4, 2)
         self.relative = relative
-        self.layout.addWidget(QLabel(label_text))
+        label = QLabel(label_text)
+        label.setFixedWidth(50)
+        self.layout.addWidget(label)
         self.kind = kind
         if kind not in ('gradient', 'neutron', 'gamma'):
             raise ValueError(f"Unsupported kind value '{kind}'")
@@ -252,9 +254,11 @@ class ObjectivePanel(FEWidget):
 
         super().__init__()
         # self.delta_panel = delta_panel
-        self.obj_layout = QVBoxLayout()
+        self.obj_layout = QHBoxLayout()
         self.obj_layout.setContentsMargins(4, 2, 4, 2)
-        self.obj_layout.addWidget(QLabel("Objectives"))
+        label = QLabel("Obj.\nFunc.")
+        label.setFixedWidth(50)
+        self.obj_layout.addWidget(label)
         self.g_layout = pg.GraphicsLayoutWidget()
         self.obj_layout.addWidget(self.g_layout)
         self.setMinimumHeight(200)
