@@ -7,39 +7,7 @@ import epics
 import mya_getter as mg
 from pyced.ced import CED
 
-
-def convert_ced_to_epics_name(name):
-    zone_map = {
-        '02': '2', '03': '3', '04': '4', '05': '5', '06': '6',
-        '07': '7', '08': '8', '09': '9', '10': 'A',
-        '11': 'B', '12': 'C', '13': 'D', '14': 'E',
-        '15': 'F', '16': 'G', '17': 'H', '18': 'I',
-        '19': 'J', '20': 'K', '21': 'L', '22': 'M',
-        '23': 'N', '24': 'O', '25': 'P', '26': 'Q'
-    }
-
-    linac = name[0:1]
-    zone = zone_map[name[2:4]]
-    cav = name[5:6]
-
-    return f"R{linac}{zone}{cav}"
-
-
-def convert_epics_to_ced_name(name: str) -> str:
-    zone_map = {
-        '2': '02', '3': '03', '4': '04', '5': '05', '6': '06',
-        '7': '07', '8': '08', '9': '09', 'A': '10',
-        'B': '11', 'C': '12', 'D': '13', 'E': '14',
-        'F': '15', 'G': '16', 'H': '17', 'I': '18',
-        'J': '19', 'K': '20', 'L': '21', 'M': '22',
-        'N': '23', 'O': '24', 'P': '25', 'Q': '26'
-    }
-
-    linac = name[1]
-    zone = zone_map[name[2]]
-    cavity = name[3]
-
-    return f"{linac}L{zone}-{cavity}"
+from util import convert_ced_to_epics_name
 
 
 class Cavity:
