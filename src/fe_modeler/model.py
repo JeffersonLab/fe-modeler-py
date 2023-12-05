@@ -184,7 +184,30 @@ class FEProblem(ElementwiseProblem):
         self.has_locked = False
         if locked_index is not None:
             self.has_locked = True
-            self.locked_index = locked_index.copy()
+            self.locked_index = []
+            last_write = None
+            prev = None
+            curr = None
+            for i in range(len(locked_index)):
+
+                prev = curr
+                curr = locked_index[i]
+
+                if prev is None:
+                    # First index always gets added as is
+                    self.locked_index.append(curr)
+                    last_write = curr
+                elif curr == prev + 1:
+                    # If we have a run of locked indices, write the first index of the run
+                    self.locked_index.append(last_write)
+                else:
+                    # This is the potential start of a new run.  Add the index and track the index if it is a run.
+                    # The locked_index is index where the locked gset should appear when modification is done.  However,
+                    # np.insert() takes the index value to mean where it should be inserted prior to modification.  Need
+                    # to adjust the locked_index based on how many have been inserted prior to current value
+                    last_write = curr - len(self.locked_index)
+                    self.locked_index.append(last_write)
+
             self.locked_values = locked_values.copy()
 
         # Save the initial input
