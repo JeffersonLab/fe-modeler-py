@@ -12,11 +12,9 @@ import pyqtgraph as pg
 import numpy as np
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
-from pyqtgraph import SpotItem
 
 from app_model import State
-import model
-from optimizers import run_nsga2
+from util import convert_ced_to_epics_name
 
 
 class MainWindow(QMainWindow):
@@ -62,8 +60,8 @@ class MainWindow(QMainWindow):
 
 
         self.layout.addWidget(self.objective_panel, 1, 0, 1, 3)
-        self.layout.addWidget(self.neutron_panel, 2, 0 ,1, 3)
-        self.layout.addWidget(self.gamma_panel, 3, 0 ,1, 3)
+        self.layout.addWidget(self.neutron_panel, 2, 0, 1, 3)
+        self.layout.addWidget(self.gamma_panel, 3, 0, 1, 3)
         self.layout.addWidget(self.abs_panel, 4, 0, 1, 3)
         self.layout.addWidget(self.delta_panel, 5, 0, 1, 3)
 
@@ -532,7 +530,7 @@ class InputWidget(FEWidget):
 
                 text = ""
                 for i in range(len(solution)):
-                    text += f"caput {PVs[i]} {solution[i]}\n"
+                    text += f"caput {convert_ced_to_epics_name(PVs[i])}GSET {solution[i]}\n"
 
                 dlg = QDialog(self)
                 dlg.setWindowTitle(f"CAPUTs for solution {index}")
