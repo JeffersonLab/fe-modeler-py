@@ -202,11 +202,15 @@ class SolutionDetailPanel(FEWidget):
             xmin = solution_info['xl'][0] - x_init[0]
             xmax = solution_info['xu'][0] - x_init[0]
 
+        # Figure out which zones are going to be displayed
+        zones = sorted(list(set([z[0:4] for z in x_labels])))
+
         # TODO: What if a cavity was skipped?  Need a placeholder mechanism
         # TODO: Need to query zone/cavity names from State
         bars_per_chart = 8
         x_ticks = np.arange(1, bars_per_chart + 1)
-        for i in range(math.ceil(len(x) / bars_per_chart)):
+        for i in range(len(zones)):
+        # for i in range(math.ceil(len(x) / bars_per_chart)):
             p = self.g_layout.ci.getItem(0, i)
             if p is None:
                 p = self.g_layout.addPlot(row=0, col=i)
@@ -215,16 +219,23 @@ class SolutionDetailPanel(FEWidget):
                 # on screen jitter vs dropping the entire layout and recreating.
                 p.clear()
 
-            start = i * bars_per_chart
-            end = start + bars_per_chart
+            # Figure out which cavities are present in the model.  If absent, use np.nan since that will result in a
+            # Blank placeholder.
+            ydata = [np.nan] * bars_per_chart
+            y_init = [np.nan] * bars_per_chart
+            for idx, lab in enumerate(x_labels):
+                if lab.startswith(zones[i]):
+                    cavity_number = int(lab[5:])
+                    ydata[cavity_number - 1] = x[idx]
+                    y_init[cavity_number - 1] = x_init[idx]
 
             if self.relative:
-                b = pg.BarGraphItem(x=x_ticks, height=x[start:end], width=0.8, brush='r')
+                b = pg.BarGraphItem(x=x_ticks, height=ydata, width=0.8, brush='r')
                 p.addItem(b)
 
             else:
-                b = pg.BarGraphItem(x=x_ticks, height=x[start:end], width=0.8, brush='r')
-                b1 = pg.BarGraphItem(x=x_ticks, y0=x_init[start:end], height=0.1, width=0.8, brush='y',
+                b = pg.BarGraphItem(x=x_ticks, height=ydata, width=0.8, brush='r')
+                b1 = pg.BarGraphItem(x=x_ticks, y0=y_init, height=0.1, width=0.8, brush='y',
                                      pen='y', alpha=0.5)
                 p.addItem(b)
                 p.addItem(b1)
@@ -241,7 +252,7 @@ class SolutionDetailPanel(FEWidget):
             p.setXRange(1, 8)
             p.setYRange(xmin, xmax)
             p.showGrid(y=True)
-            p.setTitle(f"{x_labels[start][0:4]}")
+            p.setTitle(f"{zones[i]}")
 
 class ObjectivePanel(FEWidget):
     # A solution was clicked on one of the objective plots.  Signal includes the index of the solution.
