@@ -24,7 +24,7 @@ class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
 
-        self.setWindowTitle("The FEminizer")
+        self.setWindowTitle("FE Minimizer")
         self.setMinimumWidth(1500)
 
         # Make the message window
@@ -423,7 +423,7 @@ class InputWidget(FEWidget):
         self.upper_selector.setValue(0.5)
 
         self.apply_button = QPushButton()
-        self.apply_button.setText("Apply")
+        self.apply_button.setText("Get Config")
         self.apply_button.clicked.connect(self.params_updated)
 
         self.plot_button = QPushButton()
