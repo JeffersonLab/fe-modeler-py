@@ -323,6 +323,7 @@ class ObjectivePanel(FEWidget):
 
             # Update the selected solution index and notify other widgets
             self.selected_solution = point.index()
+            State().set_selected_solution(self.selected_solution)
             self.solutionClicked.emit(self.selected_solution)
 
     def change_selected_point(self, index: int, plot: pg.ScatterPlotItem):
@@ -431,7 +432,7 @@ class InputWidget(FEWidget):
         self.plot_button.clicked.connect(self.show_characterization_plot)
 
         self.plot_button = QPushButton()
-        self.plot_button.setText("Get CAPUTs")
+        self.plot_button.setText("Show PVs")
         self.plot_button.clicked.connect(self.show_caput_file)
 
         # Set up the layout
@@ -523,7 +524,26 @@ class InputWidget(FEWidget):
     def show_caput_file(self):
         if State().is_fe_problem_ready():
             try:
-                self.
+                solutions = State().get_solution_info()
+                index = State().get_selected_solution()
+
+                solution = solutions['solution_set'][index]
+                PVs = solutions['input_names']
+
+                text = ""
+                for i in range(len(solution)):
+                    text += f"caput {PVs[i]} {solution[i]}\n"
+
+                dlg = QDialog(self)
+                dlg.setWindowTitle(f"CAPUTs for solution {index}")
+                output = QLabel(text)
+                layout = QVBoxLayout()
+                layout.addWidget(output)
+                dlg.setLayout(layout)
+                dlg.exec_()
+
+            except Exception as ex:
+                self.send_notification(f"Error retrieving solution info: {ex}")
 
 class PlotWindow(QTabWidget):
     """This window will display plots of interest without blocking the main application window.
