@@ -174,6 +174,9 @@ class FEProblem(ElementwiseProblem):
             raise ValueError("locked_index and locked_values must both be None or not None together")
         elif locked_index is None and locked_values is not None:
             raise ValueError("locked_index and locked_values must both be None or not None together")
+        elif locked_index is not None:
+            if len(locked_index) != len(locked_values):
+                raise ValueError("locked_index and locked_values must be the same length")
 
         # Tracked the gradients that are locked
         self.locked_values = None
@@ -182,7 +185,6 @@ class FEProblem(ElementwiseProblem):
         if locked_index is not None:
             self.has_locked = True
             self.locked_index = locked_index.copy()
-        if locked_values is not None:
             self.locked_values = locked_values.copy()
 
         # Save the initial input
@@ -197,8 +199,7 @@ class FEProblem(ElementwiseProblem):
     def _included_locked(self, x: np.ndarray) -> np.ndarray:
         """Make a copy that includes the locked values inserted as needed"""
         if self.has_locked:
-            x_copy = x.copy()
-            np.insert(x_copy, self.locked_index, self.locked_values)
+            x_copy = np.insert(x, self.locked_index, self.locked_values)
             return x_copy
         else:
             return x

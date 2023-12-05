@@ -108,7 +108,8 @@ class State:
             X, F = run_nsga2(self.instance.fe_problem)
             self.instance.candidate_solutions = X
             self.instance.candidate_fitness = F
-            outputs = [self.instance.fe_problem.model.predict(X[i, :]) for i in range(X.shape[0])]
+            outputs = [self.instance.fe_problem.model.predict(self.instance.fe_problem.get_full_x(X[i, :])) for i in
+                       range(X.shape[0])]
             self.instance.candidate_outputs = np.concatenate(outputs, axis=0)
 
     def get_characterization_plots(self) -> Tuple[Figure, Figure]:
