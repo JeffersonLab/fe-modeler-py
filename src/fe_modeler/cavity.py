@@ -182,6 +182,8 @@ def make_cavity(mya_df: pd.DataFrame, element: dict, lower: Optional[float],
         locked = True
     if 'TunerBad' in element["properties"].keys():
         locked = True
+    if gset == 0:
+        locked = True
 
     lb = lower
     if lb is not None:
