@@ -14,7 +14,7 @@ from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
 
 from app_model import State
-from util import convert_ced_to_epics_name
+from util import convert_ced_to_epics_name, get_all_zones_epicsnames, convert_epics_to_ced_name
 
 
 class MainWindow(QMainWindow):
@@ -203,7 +203,7 @@ class SolutionDetailPanel(FEWidget):
             xmax = solution_info['xu'][0] - x_init[0]
 
         # Figure out which zones are going to be displayed
-        zones = sorted(list(set([z[0:4] for z in x_labels])))
+        zones = [convert_epics_to_ced_name(z, is_zone=True) for z in sorted(get_all_zones_epicsnames(1))]
 
         # TODO: What if a cavity was skipped?  Need a placeholder mechanism
         # TODO: Need to query zone/cavity names from State
