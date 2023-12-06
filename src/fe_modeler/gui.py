@@ -537,15 +537,27 @@ class InputWidget(FEWidget):
                 index = State().get_selected_solution()
 
                 solution = solutions['solution_set'][index]
-                PVs = solutions['input_names']
+                cavity = solutions['input_names']
+                prediction = solutions['solution_outputs'][index]
+                ndx = solutions['output_names']
 
-                text = ""
+                text = "## CAPUT commands for modeled PVs ##\n"
                 for i in range(len(solution)):
-                    text += f"caput {convert_ced_to_epics_name(PVs[i])}GSET {solution[i]}\n"
+                    text += f"caput {convert_ced_to_epics_name(cavity[i])}GSET {solution[i]}\n"
+
+                text += "\n\n## Predicted Radiation Levels ##\n"
+                for i in range(len(ndx)):
+                    text += f"{ndx[i]} {prediction[i]}\n"
 
                 dlg = QDialog(self)
                 dlg.setWindowTitle(f"CAPUTs for solution {index}")
-                output = QLabel(text)
+                dlg.resize(400, 600)
+
+                # Make a text box so that we can easily copy and paste out of it
+                output = QPlainTextEdit()
+                output.setReadOnly(True)
+                output.appendPlainText(text)
+
                 layout = QVBoxLayout()
                 layout.addWidget(output)
                 dlg.setLayout(layout)
