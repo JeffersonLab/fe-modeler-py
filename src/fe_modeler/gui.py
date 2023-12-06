@@ -152,9 +152,6 @@ class SolutionDetailPanel(FEWidget):
         else:
             raise ValueError("Unsupported 'kind' parameter")
 
-        # TODO: What if a cavity was skipped?  Need a placeholder mechanism
-        # TODO: Need to query zone/cavity names from State
-
         # We want to present the data as though it were categorical.  Seems in pyqtgraph you have to manually do the
         # mapping between the numerical coordinates and the string names.
         x_tick_numbers = [i+1 for i in range(len(x_labels))]
@@ -205,12 +202,9 @@ class SolutionDetailPanel(FEWidget):
         # Figure out which zones are going to be displayed
         zones = [convert_epics_to_ced_name(z, is_zone=True) for z in sorted(get_all_zones_epicsnames(1))]
 
-        # TODO: What if a cavity was skipped?  Need a placeholder mechanism
-        # TODO: Need to query zone/cavity names from State
         bars_per_chart = 8
         x_ticks = np.arange(1, bars_per_chart + 1)
         for i in range(len(zones)):
-        # for i in range(math.ceil(len(x) / bars_per_chart)):
             p = self.g_layout.ci.getItem(0, i)
             if p is None:
                 p = self.g_layout.addPlot(row=0, col=i)
@@ -273,7 +267,6 @@ class ObjectivePanel(FEWidget):
         self.setMinimumHeight(200)
         self.setLayout(self.obj_layout)
         self.selected_solution: Optional[int] = None
-        # highlighted = (yellow, orange, alpha=1), default = (blue, green, alpha=0.5)
         self.colors = {'hl': [(255, 255, 0, 128), (255, 165, 0, 255)], 'def': [(0, 0, 255, 128), (0, 128, 0, 255)]}
 
     @Slot()
@@ -282,7 +275,6 @@ class ObjectivePanel(FEWidget):
         solution_info = State().get_solution_info()
         F = solution_info['fitness_set']
         obj_names = solution_info['objective_names']
-        # F = State().get_candidate_fitness()
         if F is None:
             self.send_notification("Error plotting fitness.  candidate_fitness is None")
             return
@@ -303,7 +295,6 @@ class ObjectivePanel(FEWidget):
 
                     p.setLabel("bottom", text=obj_names[i])
                     p.setLabel("left", text=obj_names[j])
-                    # 'left': {'text': obj_names[j]}, 'bottom': {'text': }})
                     scatter = pg.ScatterPlotItem(hoverable=True)
                     # Pen is outline, brush is fill.  At least that's the simple view.
                     scatter.addPoints(F[:, i], F[:, j], brush=self.colors['def'][0], pen=self.colors['def'][1])
@@ -510,8 +501,6 @@ class InputWidget(FEWidget):
 
             worker = Worker(State().initialize_fe_problem)
             worker.signals.finished.connect(self.update_done)
-            # worker.signals.finished.connect(lambda: self.send_notification(f"Done updating FEProblem"))
-            # worker.signals.finished.connect(lambda: self.apply_button.setEnabled(True))
             worker.signals.error.connect(
                 lambda x: self.send_notification(f"Error updating problem. {x[0]}: {x[1]}\n{x[2]}"))
             QThreadPool.globalInstance().start(worker)
