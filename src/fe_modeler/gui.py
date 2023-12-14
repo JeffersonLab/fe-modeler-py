@@ -506,41 +506,49 @@ class InputWidget(FEWidget):
             QThreadPool.globalInstance().start(worker)
 
     @Slot()
-    def show_characterization_plot(self):
-        if State().is_fe_problem_ready():
-            try:
-                fig_n, fig_g = State().get_characterization_plots()
-            except Exception as ex:
-                self.send_notification(f"Error getting characterization plots: {ex}")
-        else:
-            self.send_notification(f"Error getting characterization plots. FEProblem not initialized.")
+    def show_config(self):
+        dlg = QDialog()
+        dlg.setWindowTitle("Current Configuration")
+        dlg.resize(300, 600)
+        output = QPlainTextEdit()
+        output.setReadOnly(True)
+        output.appendPlainText(State().output_config())
 
-        self.plot_window = PlotWindow("Characterization Plots", figs={'neutron': fig_n, 'gamma': fig_g})
-        self.plot_window.show()
+        layout = QVBoxLayout()
+        layout.addWidget(output)
+        dlg.setLayout(layout)
+        dlg.exec_()
 
     @Slot()
-    def show_caput_file(self):
-        if State().is_fe_problem_ready():
-            try:
-                solutions = State().get_solution_info()
-                index = State().get_selected_solution()
+    def load_config(self):
+        dialog = QFileDialog(self)
+        dialog.setDirectory(State().get_config_dir())
+        # dialog.setFileMode(QFileDialog.FileMode.AnyFile)
+        if dialog.exec():
+            file_names = dialog.selectedFiles()
+            State().initialize_fe_problem(file_names[0])
+            self.send_notification(f"Reinitialized FE Problem using {file_names[0]}")
+            self.finish.emit()
 
-                solution = solutions['solution_set'][index]
-                cavity = solutions['input_names']
-                prediction = solutions['solution_outputs'][index]
-                ndx = solutions['output_names']
+    @Slot()
+    def save_config(self):
+        dialog = QFileDialog(self)
+        dialog.setDirectory(State().get_config_dir())
+        dialog.setFileMode(QFileDialog.FileMode.AnyFile)
 
-                text = "## CAPUT commands for modeled PVs ##\n"
-                for i in range(len(solution)):
-                    text += f"caput {convert_ced_to_epics_name(cavity[i])}GSET {solution[i]}\n"
+        # dialog.saveFileContent(State().output_config(), fileNameHint="custom.cfg")
+        file_name, modes = dialog.getSaveFileName()
+        if file_name is None or (len(file_name) == 0):
+            return
 
-                text += "\n\n## Predicted Radiation Levels ##\n"
-                for i in range(len(ndx)):
-                    text += f"{ndx[i]} {prediction[i]}\n"
+        file = QSaveFile(file_name, self)
 
-                dlg = QDialog(self)
-                dlg.setWindowTitle(f"CAPUTs for solution {index}")
-                dlg.resize(400, 600)
+        if file.open(QIODevice.WriteOnly | QIODevice.Text):
+            out = QTextStream(file)
+            out << State().output_config()
+            file.commit()
+        else:
+            self.send_notification("Error opening save file: " + file.error())
 
                 # Make a text box so that we can easily copy and paste out of it
                 output = QPlainTextEdit()
