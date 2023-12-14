@@ -43,12 +43,14 @@ def convert_epics_to_ced_name(name: str, is_zone: bool = False) -> str:
 
     return f"{linac}L{zone}-{cavity}"
 
+
 def get_all_zones_epicsnames(linac: int, zones: str = '23456789ABCDEFGHIJKLMNOPQ') -> List[str]:
     """Return a list of the RF EPICSNames for all zones in a linac"""
     out = []
     for z in zones:
         out.append(f"R{linac}{z}")
     return out
+
 
 def get_all_cavity_epicsnames(linac: int, zones: str = '23456789ABCDEFGHIJKLMNOPQ',
                               cavities: str = '12345678') -> List[str]:
