@@ -1,45 +1,13 @@
 import json
 from datetime import datetime
-from typing import Dict, Optional
+from typing import Dict, Optional, Any
 
 import pandas as pd
 import epics
 import mya_getter as mg
 from pyced.ced import CED
 
-
-def convert_ced_to_epics_name(name):
-    zone_map = {
-        '02': '2', '03': '3', '04': '4', '05': '5', '06': '6',
-        '07': '7', '08': '8', '09': '9', '10': 'A',
-        '11': 'B', '12': 'C', '13': 'D', '14': 'E',
-        '15': 'F', '16': 'G', '17': 'H', '18': 'I',
-        '19': 'J', '20': 'K', '21': 'L', '22': 'M',
-        '23': 'N', '24': 'O', '25': 'P', '26': 'Q'
-    }
-
-    linac = name[0:1]
-    zone = zone_map[name[2:4]]
-    cav = name[5:6]
-
-    return f"R{linac}{zone}{cav}"
-
-
-def convert_epics_to_ced_name(name: str) -> str:
-    zone_map = {
-        '2': '02', '3': '03', '4': '04', '5': '05', '6': '06',
-        '7': '07', '8': '08', '9': '09', 'A': '10',
-        'B': '11', 'C': '12', 'D': '13', 'E': '14',
-        'F': '15', 'G': '16', 'H': '17', 'I': '18',
-        'J': '19', 'K': '20', 'L': '21', 'M': '22',
-        'N': '23', 'O': '24', 'P': '25', 'Q': '26'
-    }
-
-    linac = name[1]
-    zone = zone_map[name[2]]
-    cavity = name[3]
-
-    return f"{linac}L{zone}-{cavity}"
+from util import convert_ced_to_epics_name
 
 
 class Cavity:
@@ -48,11 +16,11 @@ class Cavity:
                  cavity_type: str, locked: bool = False, connect=False):
         self.name = name
         self.epics_name = epics_name
-        self.gset = gset
-        self.odvh = odvh
-        self.drvh = drvh
-        self.lower = lower
-        self.upper = upper
+        self.gset = float(gset)
+        self.odvh = float(odvh)
+        self.drvh = float(drvh)
+        self.lower = float(lower)
+        self.upper = float(upper)
 
         self.locked = locked
         if self.gset == 0:
@@ -103,7 +71,6 @@ class Cavity:
     def __repr__(self):
         return self.__str__()
 
-
     def __eq__(self, o: object) -> bool:
         if not isinstance(o, Cavity):
             return False
@@ -144,17 +111,18 @@ class Cavity:
 
 
 class CavityEncoder(json.JSONEncoder):
-    def default(self, obj: Cavity):
-        return {"name": obj.name, "epics_name": obj.epics_name, "gset": obj.gset, "gset_lower": obj.lower,
-                "gset_upper": obj.upper, "odvh": obj.odvh, "drvh": obj.drvh, "locked": obj.locked,
-                "cavity_type": obj.cavity_type}
+    def default(self, obj):
+        if isinstance(obj, Cavity):
+            return {"name": obj.name, "epics_name": obj.epics_name, "gset": obj.gset, "gset_lower": obj.lower,
+                    "gset_upper": obj.upper, "odvh": obj.odvh, "drvh": obj.drvh, "locked": obj.locked,
+                    "cavity_type": obj.cavity_type}
+        return json.JSONEncoder.default(self, obj)
 
 
-def write_config(filename: str, cavities: Dict[str, Cavity]):
-    cfg = json.dumps(cavities, indent=2, cls=CavityEncoder)
-    print(cfg)
-    # with open(filename, "w") as f:
-    #     f.write(cfg)
+def make_cavity_from_config(cfg: Dict[str, Any]) -> Cavity:
+    return Cavity(name=cfg['name'], epics_name=cfg['epics_name'], gset=cfg['gset'], odvh=cfg['odvh'], drvh=cfg['drvh'],
+                  lower=cfg['gset_lower'], upper=cfg['gset_upper'], locked=cfg['locked'],
+                  cavity_type=cfg['cavity_type'])
 
 
 def make_cavity(mya_df: pd.DataFrame, element: dict, lower: Optional[float],
@@ -175,12 +143,14 @@ def make_cavity(mya_df: pd.DataFrame, element: dict, lower: Optional[float],
     cavity_type = element['properties']['CavityType']
 
     odvh = drvh
-    if 'OpsGSETMax' in element["properties"].keys():
-        odvh = element["properties"]["OpsGSETMax"]
+    if 'OpsGsetMax' in element["properties"].keys():
+        odvh = float(element["properties"]["OpsGsetMax"])
     locked = False
     if 'Bypassed' in element["properties"].keys():
         locked = True
     if 'TunerBad' in element["properties"].keys():
+        locked = True
+    if gset == 0:
         locked = True
 
     lb = lower
@@ -190,6 +160,8 @@ def make_cavity(mya_df: pd.DataFrame, element: dict, lower: Optional[float],
     ub = upper
     if ub is not None:
         ub = gset + ub
+        if ub > odvh:
+            ub = odvh
 
     return Cavity(name=name, epics_name=epics_name, gset=gset, odvh=odvh, drvh=drvh, lower=lb, upper=ub,
                   cavity_type=cavity_type, locked=locked)
@@ -236,4 +208,3 @@ def generate_cavities(date: datetime, linac_name: str = "NL", deployment: str = 
         out[cavity.name] = cavity
 
     return out
-

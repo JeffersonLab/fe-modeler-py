@@ -148,9 +148,10 @@ class FEModel:
 
 class FEProblem(ElementwiseProblem):
     def __init__(self, model_name: str, cavities: Dict[str, Cavity],
-                 obj_names: Tuple[str] = ('Total N. (rem/h)', 'Total G. (rem/h)', 'Gradient Loss (MV/m)'),
-                 n_obj: int = 3, n_ieq_constr: int = 2,
-                 max_gradient_gain: float = 20.0, max_gradient_loss: float = 20.0):
+                 obj_names: Tuple[str] = ('Total N. (rem/h)', 'Total G. (rem/h)', 'Gradient Loss (MV/m)',
+                                          'Avg. Neutron IQR', 'Avg. Gamma IQR'),
+                 n_obj: int = 5, n_ieq_constr: int = 2,
+                 max_gradient_gain: float = 0.5, max_gradient_loss: float = 0.5):
 
         if len(obj_names) != n_obj:
             raise ValueError("Number of objectives does not match number of objective names")
@@ -174,6 +175,9 @@ class FEProblem(ElementwiseProblem):
             raise ValueError("locked_index and locked_values must both be None or not None together")
         elif locked_index is None and locked_values is not None:
             raise ValueError("locked_index and locked_values must both be None or not None together")
+        elif locked_index is not None:
+            if len(locked_index) != len(locked_values):
+                raise ValueError("locked_index and locked_values must be the same length")
 
         # Tracked the gradients that are locked
         self.locked_values = None
@@ -181,8 +185,30 @@ class FEProblem(ElementwiseProblem):
         self.has_locked = False
         if locked_index is not None:
             self.has_locked = True
-            self.locked_index = locked_index.copy()
-        if locked_values is not None:
+            self.locked_index = []
+            last_write = None
+            prev = None
+            curr = None
+            for i in range(len(locked_index)):
+
+                prev = curr
+                curr = locked_index[i]
+
+                if prev is None:
+                    # First index always gets added as is
+                    self.locked_index.append(curr)
+                    last_write = curr
+                elif curr == prev + 1:
+                    # If we have a run of locked indices, write the first index of the run
+                    self.locked_index.append(last_write)
+                else:
+                    # This is the potential start of a new run.  Add the index and track the index if it is a run.
+                    # The locked_index is index where the locked gset should appear when modification is done.  However,
+                    # np.insert() takes the index value to mean where it should be inserted prior to modification.  Need
+                    # to adjust the locked_index based on how many have been inserted prior to current value
+                    last_write = curr - len(self.locked_index)
+                    self.locked_index.append(last_write)
+
             self.locked_values = locked_values.copy()
 
         # Save the initial input
@@ -197,8 +223,7 @@ class FEProblem(ElementwiseProblem):
     def _included_locked(self, x: np.ndarray) -> np.ndarray:
         """Make a copy that includes the locked values inserted as needed"""
         if self.has_locked:
-            x_copy = x.copy()
-            np.insert(x_copy, self.locked_index, self.locked_values)
+            x_copy = np.insert(x, self.locked_index, self.locked_values)
             return x_copy
         else:
             return x
@@ -220,12 +245,16 @@ class FEProblem(ElementwiseProblem):
         f0 = np.sum(n_rad)  # Total neutron dose
         f1 = np.sum(g_rad)  # Total gamma dose
         f2 = -gradient_delta  # Total gradient change, negative so we minimize the loss of gradient
+        # Neutron IQR.  Assume the uncertainty is bigger for better solutions until model can tell me UQ
+        f3 = 1 / (0.001 + np.sqrt(np.fabs(f0)))
+        # Gamma IQR.  Assume the uncertainty is bigger for better solutions until model can tell me UQ
+        f4 = 1 / (0.001 + np.sqrt(np.fabs(f1)))
 
-        c0 = -self.max_gradient_loss - gradient_delta  # <=0  Don't drop total energy gain by more than 2 MV/m.
-        c1 = gradient_delta - self.max_gradient_gain  # <=0  Don't raise total energy gain by more than 1 MV/m.
+        c0 = -self.max_gradient_loss - gradient_delta  # <=0  Don't drop total energy gain by more than max loss
+        c1 = gradient_delta - self.max_gradient_gain  # <=0  Don't raise total energy gain by more than max gain.
 
         out['G'] = [c0, c1]
-        out['F'] = [f0, f1, f2]
+        out['F'] = [f0, f1, f2, f3, f4]
 
     def process_cavities(self, cavities: Dict[str, Cavity], model_inputs: List[str]) -> Dict[str, Any]:
         """Take a set of cavities and returns what is needed for optimization.

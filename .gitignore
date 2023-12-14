@@ -1,4 +1,4 @@
 *.pyc
-.idea
-bak-data-bak
-notebooks/
+.idea/
+bak-data-bak/
+.ipynb_checkpoints
