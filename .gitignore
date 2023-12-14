@@ -1,4 +1,4 @@
 *.pyc
-.idea
-bak-data-bak
+.idea/
+bak-data-bak/
 notebooks/
