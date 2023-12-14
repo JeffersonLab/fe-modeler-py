@@ -1,14 +1,16 @@
+import json
+import os.path
 from datetime import datetime
 from threading import Lock
-from typing import List, Dict, Optional, Any, Tuple
+from typing import Dict, Optional, Any, Tuple
 
 import numpy as np
 from matplotlib.figure import Figure
 
-from cavity import generate_cavities, Cavity
-from detector import generate_detectors, Detector
+from cavity import generate_cavities, Cavity, CavityEncoder, make_cavity_from_config
+from detector import generate_detectors, Detector, DetectorEncoder, make_detector_from_config
 import model
-from optimizers import run_nsga2
+from optimizers import get_nsga2, run_nsga2_iterations
 
 
 class State:
@@ -17,8 +19,11 @@ class State:
 
     class __State:
         """Private inner class that holds the singleton's state"""
+
         def __init__(self):
             # Application state
+            self.app_dir = os.path.realpath(os.path.dirname(__file__) + "/../..")
+            self.config_dir = os.path.join(self.app_dir, "config")
             self.model_name: str = 'my_model'
             self.linac: Optional[str] = None
             self.mya_deployment: Optional[str] = None
@@ -31,19 +36,22 @@ class State:
 
             self.cavities: Optional[Dict[str, Cavity]] = None
             self.detectors: Optional[Dict[str, Detector]] = None
-            self.cavity_config: Optional[Dict[str, Cavity]] = None
-            self.modeled_cavities: Optional[List[str]] = None
-            self.modeled_detectors: Optional[List[str]] = None
 
             self.candidate_solutions = None
             self.candidate_fitness = None
             self.candidate_outputs = None
             self.selected_solution_index = None
 
+            # For caching the pymoo algorithm (e.g., NSGA2) so that user can run more iterations if not converged.
+            self.algorithm = None
+
     def __init__(self):
         with self.lock:
             if State.instance is None:
                 State.instance = State.__State()
+
+    def get_config_dir(self):
+        return self.instance.config_dir
 
     def set_query_parameters(self, linac: str, config_datetime: datetime, mya_deployment: str, gset_lbound: float,
                              gset_ubound: float):
@@ -54,16 +62,54 @@ class State:
             self.instance.gset_ubound = gset_ubound
             self.instance.mya_deployment = mya_deployment
 
-    def initialize_fe_problem(self):
-        with self.lock:
-            self.instance.cavities = generate_cavities(date=self.instance.config_datetime,
-                                                       linac_name=self.instance.linac,
-                                                       lower=self.instance.gset_lbound, upper=self.instance.gset_ubound,
-                                                       deployment=self.instance.mya_deployment)
-            self.instance.detectors = generate_detectors(date=self.instance.config_datetime,
-                                                         linac_name=self.instance.linac)
+    def output_config(self) -> str:
+        """Return a string with information needed to construct an FEProblem, excluding the model"""
+        cavities = json.dumps(self.instance.cavities, indent=2, cls=CavityEncoder)
+        detectors = json.dumps(self.instance.detectors, indent=2, cls=DetectorEncoder)
+        cfg = {'cavities': json.loads(cavities), "detectors": json.loads(detectors)}
+        return json.dumps(cfg, indent=2)
 
+    def _load_config(self, filename: str):
+        """Load the information needed to construct an FEProblem, excluding the model"""
+        with open(filename, "r") as f:
+            cfg = json.loads(f.read())
+            cavities = {}
+            for name in cfg['cavities'].keys():
+                cavities[name] = make_cavity_from_config(cfg['cavities'][name])
+            detectors = {}
+            for name in cfg['detectors'].keys():
+                detectors[name] = make_detector_from_config(cfg['detectors'][name])
+
+        self.instance.cavities = cavities
+        self.instance.detectors = detectors
+
+    def generate_historical_config(self):
+        """Generate a problem configuration from historical data"""
+        self.instance.cavities = generate_cavities(date=self.instance.config_datetime,
+                                                   linac_name=self.instance.linac,
+                                                   lower=self.instance.gset_lbound, upper=self.instance.gset_ubound,
+                                                   deployment=self.instance.mya_deployment)
+        self.instance.detectors = generate_detectors(date=self.instance.config_datetime,
+                                                     linac_name=self.instance.linac)
+
+    def clear_fe_problem(self):
+        self.instance.fe_problem = None
+        self.instance.fe_problem_status = "Uninitialized"
+        self.instance.fe_problem_ready = False
+        self.instance.selected_solution_index = None
+        self.instance.algorithm = None
+        self.instance.candidate_outputs = None
+        self.instance.candidate_fitness = None
+        self.instance.candidate_solutions = None
+
+    def initialize_fe_problem(self, config_file: Optional[str] = None):
+        with self.lock:
             try:
+                if config_file is None:
+                    self.generate_historical_config()
+                else:
+                    self._load_config(config_file)
+                self.clear_fe_problem()
                 self.instance.fe_problem = model.FEProblem(model_name=self.instance.model_name,
                                                            cavities=self.instance.cavities)
                 self.instance.fe_problem_status = "Ready"
@@ -91,6 +137,10 @@ class State:
         else:
             solution_set = None
 
+        # xl, xu exclude the locked cavities.  Include the locked cavities here, with xl/xu the same as the locked gset
+        xl = self.instance.fe_problem.get_full_x(self.instance.fe_problem.xl)
+        xu = self.instance.fe_problem.get_full_x(self.instance.fe_problem.xu)
+
         return {'solution_set': solution_set,
                 'solution_outputs': self.instance.candidate_outputs,
                 'fitness_set': self.instance.candidate_fitness,
@@ -100,12 +150,16 @@ class State:
                 'output_init': self.instance.fe_problem.output_init,
                 'fitness_init': self.instance.fe_problem.fitness_init,
                 'objective_names': self.instance.fe_problem.obj_names,
-                'xl': self.instance.fe_problem.xl,
-                'xu': self.instance.fe_problem.xu}
+                'xl': xl,
+                'xu': xu}
 
-    def run_nsga2(self):
+    def run_nsga2(self, n_iters: int = 200):
         with self.lock:
-            X, F = run_nsga2(self.instance.fe_problem)
+            if self.instance.algorithm is None:
+                self.instance.algorithm = get_nsga2()
+                self.instance.algorithm.setup(self.instance.fe_problem, termination=('n_gen', 10_000))
+
+            X, F, self.instance.algorithm = run_nsga2_iterations(self.instance.algorithm, n_iters=n_iters)
             self.instance.candidate_solutions = X
             self.instance.candidate_fitness = F
             outputs = [self.instance.fe_problem.model.predict(self.instance.fe_problem.get_full_x(X[i, :])) for i in
