@@ -145,6 +145,7 @@ def make_cavity(mya_df: pd.DataFrame, element: dict, lower: Optional[float],
     odvh = drvh
     if 'OpsGSETMax' in element["properties"].keys():
         odvh = element["properties"]["OpsGSETMax"]
+    if 'OpsGsetMax' in element["properties"].keys():
     locked = False
     if 'Bypassed' in element["properties"].keys():
         locked = True
@@ -160,6 +161,8 @@ def make_cavity(mya_df: pd.DataFrame, element: dict, lower: Optional[float],
     ub = upper
     if ub is not None:
         ub = gset + ub
+        if ub > odvh:
+            ub = odvh
 
     return Cavity(name=name, epics_name=epics_name, gset=gset, odvh=odvh, drvh=drvh, lower=lb, upper=ub,
                   cavity_type=cavity_type, locked=locked)
