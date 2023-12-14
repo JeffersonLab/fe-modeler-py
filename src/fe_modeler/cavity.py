@@ -143,9 +143,8 @@ def make_cavity(mya_df: pd.DataFrame, element: dict, lower: Optional[float],
     cavity_type = element['properties']['CavityType']
 
     odvh = drvh
-    if 'OpsGSETMax' in element["properties"].keys():
-        odvh = element["properties"]["OpsGSETMax"]
     if 'OpsGsetMax' in element["properties"].keys():
+        odvh = float(element["properties"]["OpsGsetMax"])
     locked = False
     if 'Bypassed' in element["properties"].keys():
         locked = True
