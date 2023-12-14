@@ -71,7 +71,6 @@ class Cavity:
     def __repr__(self):
         return self.__str__()
 
-
     def __eq__(self, o: object) -> bool:
         if not isinstance(o, Cavity):
             return False
@@ -209,4 +208,3 @@ def generate_cavities(date: datetime, linac_name: str = "NL", deployment: str = 
         out[cavity.name] = cavity
 
     return out
-
