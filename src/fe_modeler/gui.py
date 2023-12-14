@@ -1,13 +1,12 @@
-import math
 import sys
 import traceback
 from datetime import datetime
-from typing import Optional, List, Dict
+from typing import Optional, Dict
 
 import matplotlib
-from PySide6.QtCore import QDateTime, Slot, Signal, QObject, QRunnable, QThreadPool, Qt, QThread
+from PySide6.QtCore import QDateTime, Slot, Signal, QObject, QRunnable, QThreadPool, QSaveFile, QIODevice, QTextStream
 from PySide6.QtWidgets import QMainWindow, QVBoxLayout, QWidget, QLabel, QGridLayout, QComboBox, \
-    QDateTimeEdit, QPlainTextEdit, QDoubleSpinBox, QPushButton, QHBoxLayout, QTabWidget, QDialog
+    QDateTimeEdit, QPlainTextEdit, QDoubleSpinBox, QPushButton, QHBoxLayout, QTabWidget, QDialog, QFileDialog, QFrame
 import pyqtgraph as pg
 import numpy as np
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
@@ -28,43 +27,70 @@ class MainWindow(QMainWindow):
         # Make the message window
         self.message_widget = LogWidget()
 
-        # Make the input and controls widget
+        # Make the input panel
         self.input_widget = InputWidget()
         self.input_widget.notify.connect(self.message_widget.appendPlainText)
+        self.input_panel = QFrame()
+        self.input_panel.setFrameStyle(QFrame.StyledPanel)
+        layout = QHBoxLayout()
+        layout.addWidget(self.input_widget)
+        self.input_panel.setLayout(layout)
+
+        # Make the optimization control panel
         self.controls_widget = RunWidget()
         self.controls_widget.notify.connect(self.message_widget.appendPlainText)
+        self.controls_panel = QFrame()
+        self.controls_panel.setFrameStyle(QFrame.StyledPanel)
+        layout = QHBoxLayout()
+        layout.addWidget(self.controls_widget)
+        self.controls_panel.setLayout(layout)
         self.input_widget.start.connect(lambda: self.controls_widget.setEnabled(False))
         self.input_widget.finish.connect(lambda: self.controls_widget.setEnabled(True))
+        self.input_widget.finish.connect(self.controls_widget.reset_iterations)
 
+        # Make the objective panel and wire it up to the high-level app controls
+        self.objective_widget = ObjectivePanel()
+        self.objective_panel = QFrame()
+        self.objective_panel.setFrameStyle(QFrame.StyledPanel)
+        layout = QHBoxLayout()
+        layout.addWidget(self.objective_widget)
+        self.objective_panel.setLayout(layout)
+        self.objective_widget.notify.connect(self.message_widget.appendPlainText)
+        self.controls_widget.runDone.connect(self.objective_widget.update_plots)
+
+        # Make the various SolutionDetailPanels and wire them up to the objective function panel
+        self.neutron_widget = SolutionDetailPanel(kind="neutron", label_text="Abs N.\n(rem/h)")
+        self.gamma_widget = SolutionDetailPanel(kind="gamma", label_text="Abs G.\n(rem/h)")
+        self.abs_widget = SolutionDetailPanel(kind="gradient", label_text="MV/m\n(abs)")
+        self.abs_widget.notify.connect(self.message_widget.appendPlainText)
+        self.delta_widget = SolutionDetailPanel(kind="gradient", label_text="MV/m\n(del)", relative=True)
+        self.delta_widget.notify.connect(self.message_widget.appendPlainText)
+        self.objective_widget.solutionClicked.connect(self.neutron_widget.update_plots)
+        self.objective_widget.solutionClicked.connect(self.gamma_widget.update_plots)
+        self.objective_widget.solutionClicked.connect(self.abs_widget.update_plots)
+        self.objective_widget.solutionClicked.connect(self.delta_widget.update_plots)
+
+        # Put all the widgets for a specific solution into a single panel
+        self.solution_panel = QFrame()
+        self.solution_panel.setFrameStyle(QFrame.StyledPanel)
+        layout = QGridLayout()
+        layout.addWidget(self.neutron_widget, 0, 0, 1, 3)
+        layout.addWidget(self.gamma_widget, 1, 0, 1, 3)
+        layout.addWidget(self.abs_widget, 2, 0, 1, 3)
+        layout.addWidget(self.delta_widget, 3, 0, 1, 3)
+        self.solution_panel.setLayout(layout)
+
+        # Set up the app layout.  First row are high level controls / notification
         self.layout = QGridLayout()
-        self.layout.addWidget(self.input_widget, 0, 0)
-        self.layout.addWidget(self.controls_widget, 0, 1)
+        self.layout.addWidget(self.input_panel, 0, 0)
+        self.layout.addWidget(self.controls_panel, 0, 1)
         self.layout.addWidget(self.message_widget, 0, 2)
 
-        # Make the objective panel and hook it to the run panel updates
-        self.objective_panel = ObjectivePanel()
-        self.objective_panel.notify.connect(self.message_widget.appendPlainText)
-        self.controls_widget.runDone.connect(self.objective_panel.update_plots)
-
-        # make the absolute gradient panel and hook it to the objective panel updates
-        self.neutron_panel = SolutionDetailPanel(kind="neutron", label_text="Abs N.\n(rem/h)")
-        self.gamma_panel = SolutionDetailPanel(kind="gamma", label_text="Abs G.\n(rem/h)")
-        self.abs_panel = SolutionDetailPanel(kind="gradient", label_text="MV/m\n(abs)")
-        self.abs_panel.notify.connect(self.message_widget.appendPlainText)
-        self.delta_panel = SolutionDetailPanel(kind="gradient", label_text="MV/m\n(del)", relative=True)
-        self.delta_panel.notify.connect(self.message_widget.appendPlainText)
-        self.objective_panel.solutionClicked.connect(self.neutron_panel.update_plots)
-        self.objective_panel.solutionClicked.connect(self.gamma_panel.update_plots)
-        self.objective_panel.solutionClicked.connect(self.abs_panel.update_plots)
-        self.objective_panel.solutionClicked.connect(self.delta_panel.update_plots)
-
-
+        # Add analysis related panels to the app layout
         self.layout.addWidget(self.objective_panel, 1, 0, 1, 3)
-        self.layout.addWidget(self.neutron_panel, 2, 0, 1, 3)
-        self.layout.addWidget(self.gamma_panel, 3, 0, 1, 3)
-        self.layout.addWidget(self.abs_panel, 4, 0, 1, 3)
-        self.layout.addWidget(self.delta_panel, 5, 0, 1, 3)
+        self.layout.addWidget(self.solution_panel, 2, 0, 4, 3)
 
+        # Final touches
         self.setLayout(self.layout)
         self.widget = QWidget()
         self.widget.setLayout(self.layout)
@@ -224,13 +250,13 @@ class SolutionDetailPanel(FEWidget):
                     y_init[cavity_number - 1] = x_init[idx]
 
             if self.relative:
-                b = pg.BarGraphItem(x=x_ticks, height=ydata, width=0.8, brush='r')
+                b = pg.BarGraphItem(x=x_ticks, height=ydata, width=0.8, brush='r', hoverable=True)
                 p.addItem(b)
 
             else:
-                b = pg.BarGraphItem(x=x_ticks, height=ydata, width=0.8, brush='r')
-                b1 = pg.BarGraphItem(x=x_ticks, y0=y_init, height=0.1, width=0.8, brush='y',
-                                     pen='y', alpha=0.5)
+                b = pg.BarGraphItem(x=x_ticks, height=ydata, width=0.8, brush='r', hoverable=True)
+                b1 = pg.BarGraphItem(x=x_ticks, y0=y_init, height=0.1, width=0.8, brush='y', pen='y', alpha=0.5,
+                                     hoverable=True)
                 p.addItem(b)
                 p.addItem(b1)
 
@@ -248,11 +274,11 @@ class SolutionDetailPanel(FEWidget):
             p.showGrid(y=True)
             p.setTitle(f"{zones[i]}")
 
+
 class ObjectivePanel(FEWidget):
     # A solution was clicked on one of the objective plots.  Signal includes the index of the solution.
     solutionClicked = Signal(int)
 
-    # def __init__(self, abs_panel: GradientPanel, delta_panel: FEWidget):
     def __init__(self):
 
         super().__init__()
@@ -267,13 +293,15 @@ class ObjectivePanel(FEWidget):
         self.setMinimumHeight(200)
         self.setLayout(self.obj_layout)
         self.selected_solution: Optional[int] = None
-        self.colors = {'hl': [(255, 255, 0, 128), (255, 165, 0, 255)], 'def': [(0, 0, 255, 128), (0, 128, 0, 255)]}
+        self.colors = {'hl': [(255, 255, 0, 128), (255, 165, 0, 255)], 'def': [(0, 0, 255, 128), (0, 128, 0, 255)],
+                       'init': [(255, 0, 0, 128), (255, 0, 0, 255)]}
 
     @Slot()
     def update_plots(self, *args, **kwargs):
         # def plot_results_outputs(F, f_init, objective_labels):
         solution_info = State().get_solution_info()
         F = solution_info['fitness_set']
+        F_init = solution_info['fitness_init']
         obj_names = solution_info['objective_names']
         if F is None:
             self.send_notification("Error plotting fitness.  candidate_fitness is None")
@@ -297,7 +325,10 @@ class ObjectivePanel(FEWidget):
                     p.setLabel("left", text=obj_names[j])
                     scatter = pg.ScatterPlotItem(hoverable=True)
                     # Pen is outline, brush is fill.  At least that's the simple view.
-                    scatter.addPoints(F[:, i], F[:, j], brush=self.colors['def'][0], pen=self.colors['def'][1])
+                    scatter.addPoints(F[:, i], F[:, j], brush=self.colors['def'][0], pen=self.colors['def'][1],
+                                      symbol='o')
+                    scatter.addPoints(np.array([F_init[i]]), np.array([F_init[j]]), brush=self.colors['def'][0],
+                                      pen=self.colors['def'][1])
                     scatter.sigClicked.connect(self.solution_clicked)
 
                     p.addItem(scatter)
@@ -331,9 +362,9 @@ class ObjectivePanel(FEWidget):
         point = plot.points()[index]
         if self.selected_solution is not None:
             old = plot.points()[self.selected_solution]
+            old.setBrush(self.colors['def'][0])
+            old.setPen(self.colors['def'][1])
             old.setSize(point.size())
-            old.setBrush(point.brush())
-            old.setPen(point.pen())
         point.setSize(15)
         point.setBrush(self.colors['hl'][0])
         point.setPen(self.colors['hl'][1])
@@ -360,10 +391,29 @@ class RunWidget(FEWidget):
         self.run_btn.clicked.connect(self.run_optimization)
         self.status_label = QLabel()
 
+        self.plot_button = QPushButton()
+        self.plot_button.setText("Characterize")
+        self.plot_button.clicked.connect(self.show_characterization_plot)
+
+        self.pv_button = QPushButton()
+        self.pv_button.setText("Show PVs")
+        self.pv_button.clicked.connect(self.show_caput_file)
+
         self.layout.addWidget(self.run_btn)
+        self.layout.addWidget(self.plot_button)
+        self.layout.addWidget(self.pv_button)
         self.layout.addWidget(self.status_label)
 
         self.setLayout(self.layout)
+        self.n_iters = 50
+        self.total_iterations = 0
+
+        # Keep a reference to the sometimes show characterization plot window so that it can persis
+        self.plot_window = None
+
+    @Slot()
+    def reset_iterations(self):
+        self.total_iterations = 0
 
     @Slot()
     def run_finished(self):
@@ -371,8 +421,11 @@ class RunWidget(FEWidget):
 
     @Slot()
     def run_result(self, obj: object):
-        self.send_notification("Optimization completed without error")
+        self.total_iterations += self.n_iters
+        self.send_notification(f"Optimization completed to iteration {self.total_iterations} without error")
         self.runDone.emit()
+
+        info = State().get_solution_info()
 
     @Slot()
     def run_error(self, err_obj):
@@ -380,15 +433,65 @@ class RunWidget(FEWidget):
 
     @Slot()
     def run_optimization(self, *args, **kwargs):
-        self.send_notification("Running optimization")
+        self.send_notification(f"Running optimization for {self.n_iters} iterations.")
         self.run_btn.setEnabled(False)
 
-        worker = Worker(State().run_nsga2)
+        worker = Worker(lambda: State().run_nsga2(n_iters=self.n_iters))
         worker.signals.finished.connect(self.run_finished)
         worker.signals.error.connect(self.run_error)
         worker.signals.result.connect(self.run_result)
         worker.signals.result.connect(self.runDone)
         QThreadPool.globalInstance().start(worker)
+
+    @Slot()
+    def show_characterization_plot(self):
+        if State().is_fe_problem_ready():
+            try:
+                fig_n, fig_g = State().get_characterization_plots()
+            except Exception as ex:
+                self.send_notification(f"Error getting characterization plots: {ex}")
+        else:
+            self.send_notification(f"Error getting characterization plots. FEProblem not initialized.")
+
+        self.plot_window = PlotWindow("Characterization Plots", figs={'neutron': fig_n, 'gamma': fig_g})
+        self.plot_window.show()
+
+    @Slot()
+    def show_caput_file(self):
+        if State().is_fe_problem_ready():
+            try:
+                solutions = State().get_solution_info()
+                index = State().get_selected_solution()
+
+                solution = solutions['solution_set'][index]
+                cavity = solutions['input_names']
+                prediction = solutions['solution_outputs'][index]
+                ndx = solutions['output_names']
+
+                text = "## CAPUT commands for modeled PVs ##\n"
+                for i in range(len(solution)):
+                    text += f"caput {convert_ced_to_epics_name(cavity[i])}GSET {solution[i]}\n"
+
+                text += "\n\n## Predicted Radiation Levels ##\n"
+                for i in range(len(ndx)):
+                    text += f"{ndx[i]} {prediction[i]}\n"
+
+                dlg = QDialog(self)
+                dlg.setWindowTitle(f"CAPUTs for solution {index}")
+                dlg.resize(400, 600)
+
+                # Make a text box so that we can easily copy and paste out of it
+                output = QPlainTextEdit()
+                output.setReadOnly(True)
+                output.appendPlainText(text)
+
+                layout = QVBoxLayout()
+                layout.addWidget(output)
+                dlg.setLayout(layout)
+                dlg.exec_()
+
+            except Exception as ex:
+                self.send_notification(f"Error retrieving solution info: {ex}")
 
 
 class InputWidget(FEWidget):
@@ -423,17 +526,25 @@ class InputWidget(FEWidget):
         self.upper_selector.setSingleStep(0.1)
         self.upper_selector.setValue(0.5)
 
+        self.button_panel = QWidget()
+        self.button_layout = QHBoxLayout()
         self.apply_button = QPushButton()
-        self.apply_button.setText("Get Config")
+        self.apply_button.setText("Gen Config")
         self.apply_button.clicked.connect(self.params_updated)
-
-        self.plot_button = QPushButton()
-        self.plot_button.setText("Characterize")
-        self.plot_button.clicked.connect(self.show_characterization_plot)
-
-        self.plot_button = QPushButton()
-        self.plot_button.setText("Show PVs")
-        self.plot_button.clicked.connect(self.show_caput_file)
+        self.button_layout.addWidget(self.apply_button)
+        self.save_button = QPushButton()
+        self.save_button.setText("Save Config")
+        self.save_button.clicked.connect(self.save_config)
+        self.button_layout.addWidget(self.save_button)
+        self.load_button = QPushButton()
+        self.load_button.setText("Load Config")
+        self.load_button.clicked.connect(self.load_config)
+        self.button_layout.addWidget(self.load_button)
+        self.show_button = QPushButton()
+        self.show_button.setText("Show Config")
+        self.show_button.clicked.connect(self.show_config)
+        self.button_layout.addWidget(self.show_button)
+        self.button_panel.setLayout(self.button_layout)
 
         # Set up the layout
         self.input_layout.addWidget(QLabel("Linac"), 0, 0)
@@ -446,12 +557,8 @@ class InputWidget(FEWidget):
         self.input_layout.addWidget(self.upper_selector, 0, 3)
         self.input_layout.addWidget(QLabel("Gradient Delta Lower Bound"), 1, 2)
         self.input_layout.addWidget(self.lower_selector, 1, 3)
-        self.input_layout.addWidget(self.apply_button, 3, 3)
-        self.input_layout.addWidget(self.plot_button, 4, 3)
+        self.input_layout.addWidget(self.button_panel, 3, 0, 1, 4)
         self.setLayout(self.input_layout)
-
-        # Keep a reference to the sometimes show characterization plot window so that it can persis
-        self.plot_window = None
 
         # Load the current values of the selector widgets into the model
         # self.params_updated()
@@ -550,18 +657,6 @@ class InputWidget(FEWidget):
         else:
             self.send_notification("Error opening save file: " + file.error())
 
-                # Make a text box so that we can easily copy and paste out of it
-                output = QPlainTextEdit()
-                output.setReadOnly(True)
-                output.appendPlainText(text)
-
-                layout = QVBoxLayout()
-                layout.addWidget(output)
-                dlg.setLayout(layout)
-                dlg.exec_()
-
-            except Exception as ex:
-                self.send_notification(f"Error retrieving solution info: {ex}")
 
 class PlotWindow(QTabWidget):
     """This window will display plots of interest without blocking the main application window.
@@ -577,6 +672,7 @@ class PlotWindow(QTabWidget):
 
         for fig in figs.keys():
             self.addTab(FigureCanvasQTAgg(figs[fig]), fig)
+
 
 class WorkerSignals(QObject):
     """Define signals used by worker threads.  Reminder: Can only be emitted by QObject, not QRunnable.
