@@ -1,11 +1,12 @@
 import pathlib
+from typing import List
 
 PARENT_DIR = pathlib.Path(__file__).parent.parent.as_posix()
 APP_ROOT = f'{PARENT_DIR}/..'
 MODEL_DIR = f'{APP_ROOT}/models'
 
 
-def convert_ced_to_epics_name(name):
+def convert_ced_to_epics_name(name: str, is_zone: bool = False) -> str:
     zone_map = {
         '02': '2', '03': '3', '04': '4', '05': '5', '06': '6',
         '07': '7', '08': '8', '09': '9', '10': 'A',
@@ -17,12 +18,14 @@ def convert_ced_to_epics_name(name):
 
     linac = name[0:1]
     zone = zone_map[name[2:4]]
+    if is_zone:
+        return f"R{linac}{zone}"
     cav = name[5:6]
 
     return f"R{linac}{zone}{cav}"
 
 
-def convert_epics_to_ced_name(name: str) -> str:
+def convert_epics_to_ced_name(name: str, is_zone: bool = False) -> str:
     zone_map = {
         '2': '02', '3': '03', '4': '04', '5': '05', '6': '06',
         '7': '07', '8': '08', '9': '09', 'A': '10',
@@ -34,6 +37,8 @@ def convert_epics_to_ced_name(name: str) -> str:
 
     linac = name[1]
     zone = zone_map[name[2]]
+    if is_zone:
+        return f"{linac}L{zone}"
     cavity = name[3]
 
     return f"{linac}L{zone}-{cavity}"
