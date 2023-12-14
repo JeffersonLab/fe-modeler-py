@@ -1,6 +1,6 @@
 import json
 from datetime import datetime
-from typing import Dict, Optional
+from typing import Dict, Optional, Any
 
 import pandas as pd
 import epics
@@ -16,11 +16,11 @@ class Cavity:
                  cavity_type: str, locked: bool = False, connect=False):
         self.name = name
         self.epics_name = epics_name
-        self.gset = gset
-        self.odvh = odvh
-        self.drvh = drvh
-        self.lower = lower
-        self.upper = upper
+        self.gset = float(gset)
+        self.odvh = float(odvh)
+        self.drvh = float(drvh)
+        self.lower = float(lower)
+        self.upper = float(upper)
 
         self.locked = locked
         if self.gset == 0:
@@ -112,17 +112,18 @@ class Cavity:
 
 
 class CavityEncoder(json.JSONEncoder):
-    def default(self, obj: Cavity):
-        return {"name": obj.name, "epics_name": obj.epics_name, "gset": obj.gset, "gset_lower": obj.lower,
-                "gset_upper": obj.upper, "odvh": obj.odvh, "drvh": obj.drvh, "locked": obj.locked,
-                "cavity_type": obj.cavity_type}
+    def default(self, obj):
+        if isinstance(obj, Cavity):
+            return {"name": obj.name, "epics_name": obj.epics_name, "gset": obj.gset, "gset_lower": obj.lower,
+                    "gset_upper": obj.upper, "odvh": obj.odvh, "drvh": obj.drvh, "locked": obj.locked,
+                    "cavity_type": obj.cavity_type}
+        return json.JSONEncoder.default(self, obj)
 
 
-def write_config(filename: str, cavities: Dict[str, Cavity]):
-    cfg = json.dumps(cavities, indent=2, cls=CavityEncoder)
-    print(cfg)
-    # with open(filename, "w") as f:
-    #     f.write(cfg)
+def make_cavity_from_config(cfg: Dict[str, Any]) -> Cavity:
+    return Cavity(name=cfg['name'], epics_name=cfg['epics_name'], gset=cfg['gset'], odvh=cfg['odvh'], drvh=cfg['drvh'],
+                  lower=cfg['gset_lower'], upper=cfg['gset_upper'], locked=cfg['locked'],
+                  cavity_type=cfg['cavity_type'])
 
 
 def make_cavity(mya_df: pd.DataFrame, element: dict, lower: Optional[float],
