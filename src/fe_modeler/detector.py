@@ -1,7 +1,9 @@
+import json
 from datetime import datetime
-from typing import Dict
+from typing import Dict, Any
 
 import epics
+import pandas as pd
 from pyced.ced import CED
 import mya_getter as mg
 
@@ -11,12 +13,17 @@ class Detector:
     def __init__(self, name: str, epics_name: str, gamma_init: float, neutron_init: float, connect: bool = False):
         self.name = name
         self.epics_name = epics_name
-        self.gamma_init = gamma_init
-        self.neutron_init = neutron_init
+        self.gamma_init = float(gamma_init)
+        self.neutron_init = float(neutron_init)
 
         if connect:
             self.gamma_pv = epics.PV(f"{epics_name}_gDsRt")
             self.neutron_pv = epics.PV(f"{epics_name}_nDsRt")
+
+
+def make_detector_from_config(cfg: Dict[str, Any]):
+    return Detector(name=cfg['name'], epics_name=cfg['epics_name'], gamma_init=cfg['gamma_init'],
+                    neutron_init=cfg['neutron_init'])
 
 
 def generate_detectors(date: datetime, linac_name: str = "NL", deployment: str = "ops") -> Dict[str, Detector]:
@@ -50,8 +57,19 @@ def generate_detectors(date: datetime, linac_name: str = "NL", deployment: str =
 
     out = {}
     for elem in elements:
-        detector = Detector(name=elem['name'], epics_name=elem['name'], gamma_init=df[f"{elem['name']}_gDsRt"],
-                            neutron_init=df[f"{elem['name']}_nDsRt"])
+        gamma_init = pd.to_numeric(df[f"{elem['name']}_gDsRt"], errors='coerce').astype(float).values[0]
+        neutron_init = pd.to_numeric(df[f"{elem['name']}_nDsRt"], errors='coerce').astype(float).values[0]
+        detector = Detector(name=elem['name'], epics_name=elem['name'], gamma_init=gamma_init,
+                            neutron_init=neutron_init)
         out[detector.name] = detector
 
     return out
+
+
+class DetectorEncoder(json.JSONEncoder):
+    def default(self, obj):
+        if isinstance(obj, Detector):
+            return {"name": obj.name, "epics_name": obj.epics_name, "gamma_init": obj.gamma_init,
+                    "neutron_init": obj.neutron_init}
+        print(obj, type(obj))
+        return json.JSONEncoder.default(self, obj)
