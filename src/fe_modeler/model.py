@@ -148,9 +148,10 @@ class FEModel:
 
 class FEProblem(ElementwiseProblem):
     def __init__(self, model_name: str, cavities: Dict[str, Cavity],
-                 obj_names: Tuple[str] = ('Total N. (rem/h)', 'Total G. (rem/h)', 'Gradient Loss (MV/m)'),
-                 n_obj: int = 3, n_ieq_constr: int = 2,
-                 max_gradient_gain: float = 1.0, max_gradient_loss: float = 1.0):
+                 obj_names: Tuple[str] = ('Total N. (rem/h)', 'Total G. (rem/h)', 'Gradient Loss (MV/m)',
+                                          'Avg. Neutron IQR', 'Avg. Gamma IQR'),
+                 n_obj: int = 5, n_ieq_constr: int = 2,
+                 max_gradient_gain: float = 0.5, max_gradient_loss: float = 0.5):
 
         if len(obj_names) != n_obj:
             raise ValueError("Number of objectives does not match number of objective names")
@@ -244,12 +245,16 @@ class FEProblem(ElementwiseProblem):
         f0 = np.sum(n_rad)  # Total neutron dose
         f1 = np.sum(g_rad)  # Total gamma dose
         f2 = -gradient_delta  # Total gradient change, negative so we minimize the loss of gradient
+        # Neutron IQR.  Assume the uncertainty is bigger for better solutions until model can tell me UQ
+        f3 = 1 / (0.001 + np.sqrt(np.fabs(f0)))
+        # Gamma IQR.  Assume the uncertainty is bigger for better solutions until model can tell me UQ
+        f4 = 1 / (0.001 + np.sqrt(np.fabs(f1)))
 
-        c0 = -self.max_gradient_loss - gradient_delta  # <=0  Don't drop total energy gain by more than 2 MV/m.
-        c1 = gradient_delta - self.max_gradient_gain  # <=0  Don't raise total energy gain by more than 1 MV/m.
+        c0 = -self.max_gradient_loss - gradient_delta  # <=0  Don't drop total energy gain by more than max loss
+        c1 = gradient_delta - self.max_gradient_gain  # <=0  Don't raise total energy gain by more than max gain.
 
         out['G'] = [c0, c1]
-        out['F'] = [f0, f1, f2]
+        out['F'] = [f0, f1, f2, f3, f4]
 
     def process_cavities(self, cavities: Dict[str, Cavity], model_inputs: List[str]) -> Dict[str, Any]:
         """Take a set of cavities and returns what is needed for optimization.
