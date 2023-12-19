@@ -10,7 +10,7 @@ from matplotlib.figure import Figure
 from cavity import generate_cavities, Cavity, CavityEncoder, make_cavity_from_config
 from detector import generate_detectors, Detector, DetectorEncoder, make_detector_from_config
 import model
-from optimizers import get_nsga2, run_nsga2_iterations
+from optimizers import get_nsga2, run_nsga2_iterations, run_greedy
 
 
 class State:
@@ -24,7 +24,8 @@ class State:
             # Application state
             self.app_dir = os.path.realpath(os.path.dirname(__file__) + "/../..")
             self.config_dir = os.path.join(self.app_dir, "config")
-            self.model_name: str = 'my_model'
+            # self.model_name: str = 'my_model'
+            self.model_name: str = 'uq_model_all_cavities_all_detectors_231216'
             self.linac: Optional[str] = None
             self.mya_deployment: Optional[str] = None
             self.config_datetime: Optional[datetime] = None
@@ -153,17 +154,50 @@ class State:
                 'xl': xl,
                 'xu': xu}
 
+    def get_algorithm(self):
+        """Get the current checkpoint/algorithm"""
+        with self.lock:
+            return self.instance.algorithm
+
+    def run_greedy(self, step_down: float = -0.25, step_up: float = 0.1, num_steps: int = 10):
+        with self.lock:
+            X, F, self.instance.algorithm = run_greedy(problem=self.instance.fe_problem, step_down=step_down,
+                                                       step_up=step_up, num_steps=num_steps,
+                                                       checkpoint=self.instance.algorithm)
+            self.instance.candidate_solutions = X
+            self.instance.candidate_fitness = F
+            outputs = []
+            uq = []
+            for i in range(X.shape[0]):
+                o, u = self.instance.fe_problem.model.predict(self.instance.fe_problem.get_full_x(X[i, :]))
+                outputs.append(o)
+                # outputs.append(np.append(o, u))
+                # outputs.append(o)
+                # uq.append(u)
+            # outputs = [self.instance.fe_problem.model.predict(self.instance.fe_problem.get_full_x(X[i, :])) for i in
+            #            range(X.shape[0])]
+            self.instance.candidate_outputs = np.concatenate(outputs, axis=0)
+
     def run_nsga2(self, n_iters: int = 200):
         with self.lock:
             if self.instance.algorithm is None:
                 self.instance.algorithm = get_nsga2()
-                self.instance.algorithm.setup(self.instance.fe_problem, termination=('n_gen', 10_000))
+                # self.instance.algorithm.setup(self.instance.fe_problem, termination=('n_gen', n_iters))
+                self.instance.algorithm.setup(self.instance.fe_problem)
 
             X, F, self.instance.algorithm = run_nsga2_iterations(self.instance.algorithm, n_iters=n_iters)
             self.instance.candidate_solutions = X
             self.instance.candidate_fitness = F
-            outputs = [self.instance.fe_problem.model.predict(self.instance.fe_problem.get_full_x(X[i, :])) for i in
-                       range(X.shape[0])]
+            outputs = []
+            uq = []
+            for i in range(X.shape[0]):
+                o, u = self.instance.fe_problem.model.predict(self.instance.fe_problem.get_full_x(X[i, :]))
+                outputs.append(o)
+                # outputs.append(np.append(o, u))
+                # outputs.append(o)
+                # uq.append(u)
+            # outputs = [self.instance.fe_problem.model.predict(self.instance.fe_problem.get_full_x(X[i, :])) for i in
+            #            range(X.shape[0])]
             self.instance.candidate_outputs = np.concatenate(outputs, axis=0)
 
     def get_characterization_plots(self) -> Tuple[Figure, Figure]:

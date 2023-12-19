@@ -29,13 +29,36 @@ class Cavity:
         self.cavity_type = cavity_type
         if cavity_type in ("C25", "C50", "C50T"):
             self.gset_min = 3.0
+            self.length = 0.5
         elif cavity_type in ("C75", "C100", "F100", "P1R"):
             self.gset_min = 5.0
+            self.length = 0.7
         else:
             raise ValueError(f"{self.name}: Unsupported type")
 
-        if self.lower is None:
-            self.lower = self.gset_min
+        if self.locked:
+            self.lower = self.gset
+            self.upper = self.gset
+        else:
+            if self.lower is None:
+                self.lower = self.gset_min
+            elif self.lower < self.gset_min:
+                self.lower = self.gset_min
+
+            if self.upper is None:
+                if self.odvh is not None:
+                    self.upper = self.odvh
+                elif self.drvh is not None:
+                    self.upper = self.drvh
+            else:
+                if self.odvh is not None:
+                    if self.upper > self.odvh:
+                        self.upper = self.odvh
+                else:
+                    if self.upper > self.drvh:
+                        self.upper = self.drvh
+                    elif self.upper < self.lower:
+                        self.upper = self.lower
 
         # PVs that can be queried to get current control system values
         if connect:
@@ -43,11 +66,7 @@ class Cavity:
             self.odvh_pv = epics.PV(f"{epics_name}ODVH")
             self.drvh_pv = epics.PV(f"{epics_name}GSET.DRVH")
 
-        if self.upper is None:
-            if self.odvh is not None:
-                self.upper = self.odvh
-            elif self.drvh is not None:
-                self.upper = self.drvh
+
 
     def update_to_epics_values(self, update_min: bool = False):
         # Each will raise exception if no value returned.  Query all before updating
@@ -97,6 +116,9 @@ class Cavity:
             return False
 
         return True
+
+    def calculate_energy(self, gradient: float):
+        return self.length * gradient
 
     @staticmethod
     def get_pv(pv):

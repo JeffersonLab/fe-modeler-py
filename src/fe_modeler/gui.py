@@ -143,7 +143,9 @@ class SolutionDetailPanel(FEWidget):
         solution_info = State().get_solution_info()
         if self.kind == 'neutron':
             all_labels = solution_info['output_names']
-            columns = [i for i in range(len(all_labels)) if "_nDsRt" in all_labels[i]]
+            # columns = [i for i in range(len(all_labels)) if "_nDsRt" in all_labels[i]]
+            # columns = [i for i in range(len(all_labels)) if "_nDsRt" in all_labels[i]][0:6]
+            columns = [i for i in range(len(all_labels)) if "_nDsRt" in all_labels[i]][0:13]
             x_labels = [all_labels[i] for i in columns]
             x = np.array([solution_info['solution_outputs'][solution, i] for i in columns])
             x_init = np.array([solution_info['output_init'][i] for i in columns])
@@ -160,7 +162,11 @@ class SolutionDetailPanel(FEWidget):
                 xmax = np.max(x)
         elif self.kind == 'gamma':
             all_labels = solution_info['output_names']
-            columns = [i for i in range(len(all_labels)) if "_gDsRt" in all_labels[i]]
+            # columns = [i for i in range(len(all_labels)) if "_gDsRt" in all_labels[i]]
+            # columns = [i for i in range(len(all_labels)) if "_gDsRt" in all_labels[i]][0:6]
+            columns = [i for i in range(len(all_labels)) if "_gDsRt" in all_labels[i]][0:13]
+            print(columns)
+            print(solution_info['solution_outputs'].shape)
             x_labels = [all_labels[i] for i in columns]
             x = np.array([solution_info['solution_outputs'][solution, i] for i in columns])
             x_init = np.array([solution_info['output_init'][i] for i in columns])
@@ -405,7 +411,7 @@ class RunWidget(FEWidget):
         self.layout.addWidget(self.status_label)
 
         self.setLayout(self.layout)
-        self.n_iters = 50
+        self.n_iters = 750
         self.total_iterations = 0
 
         # Keep a reference to the sometimes show characterization plot window so that it can persis
@@ -448,13 +454,13 @@ class RunWidget(FEWidget):
         if State().is_fe_problem_ready():
             try:
                 fig_n, fig_g = State().get_characterization_plots()
+                self.plot_window = PlotWindow("Characterization Plots", figs={'neutron': fig_n, 'gamma': fig_g})
+                self.plot_window.show()
             except Exception as ex:
                 self.send_notification(f"Error getting characterization plots: {ex}")
         else:
             self.send_notification(f"Error getting characterization plots. FEProblem not initialized.")
 
-        self.plot_window = PlotWindow("Characterization Plots", figs={'neutron': fig_n, 'gamma': fig_g})
-        self.plot_window.show()
 
     @Slot()
     def show_caput_file(self):
@@ -473,7 +479,7 @@ class RunWidget(FEWidget):
                     text += f"caput {convert_ced_to_epics_name(cavity[i])}GSET {solution[i]}\n"
 
                 text += "\n\n## Predicted Radiation Levels ##\n"
-                for i in range(len(ndx)):
+                for i in range(len(prediction)):
                     text += f"{ndx[i]} {prediction[i]}\n"
 
                 dlg = QDialog(self)
@@ -492,6 +498,7 @@ class RunWidget(FEWidget):
 
             except Exception as ex:
                 self.send_notification(f"Error retrieving solution info: {ex}")
+                traceback.print_exc()
 
 
 class InputWidget(FEWidget):
