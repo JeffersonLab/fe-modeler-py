@@ -1,8 +1,10 @@
 from unittest import TestCase
-
 import pandas as pd
+import sys
+sys.path.append(r"C:\Users\adamc\Dropbox\jlab\ai-field-emission\software-development\fe-modeler-py\src\fe_modeler")
 
-from fe_modeler.cavity import Cavity, make_cavity, convert_ced_to_epics_name, convert_epics_to_ced_name
+from fe_modeler.cavity import Cavity, make_cavity
+from fe_modeler.util import convert_epics_to_ced_name, convert_ced_to_epics_name
 
 
 class TestCavity(TestCase):
