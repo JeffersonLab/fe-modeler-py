@@ -1,18 +1,19 @@
+import os
 from unittest import TestCase
 import sys
 
 import numpy as np
 
-sys.path.append(r"C:\Users\adamc\Dropbox\jlab\ai-field-emission\software-development\fe-modeler-py\src\fe_modeler")
-
+# This makes the tests work from command line and IDE
+sys.path.append(os.path.realpath(f"{os.path.dirname(__file__)}/../../src/fe_modeler"))
 import fe_modeler.model as md
-
+model_dir = os.path.realpath(f"{os.path.dirname(__file__)}/../../models")
 
 class TestUQModel(TestCase):
 
     def test_model_all_zeros(self):
         name = 'uq_model_all_cavities_all_detectors_231216'
-        model = md.TriModelUQ(model_name=name, model_dir='models')
+        model = md.TriModelUQ(model_name=name, model_dir=model_dir)
 
         pred, uq = model.predict(np.zeros(200))
 
@@ -28,7 +29,8 @@ class TestUQModel(TestCase):
 
     def test_model_all_ones(self):
         name = 'uq_model_all_cavities_all_detectors_231216'
-        model = md.TriModelUQ(model_name=name, model_dir='models')
+        # model = md.TriModelUQ(model_name=name, model_dir='models')
+        model = md.TriModelUQ(model_name=name, model_dir=model_dir)
 
         pred, uq = model.predict(np.ones(200))
 

@@ -1,7 +1,9 @@
 from unittest import TestCase
 import pandas as pd
+import os
 import sys
-sys.path.append(r"C:\Users\adamc\Dropbox\jlab\ai-field-emission\software-development\fe-modeler-py\src\fe_modeler")
+# This makes the tests work from command line and IDE
+sys.path.append(os.path.realpath(f"{os.path.dirname(__file__)}/../../src/fe_modeler"))
 
 from fe_modeler.cavity import Cavity, make_cavity
 from fe_modeler.util import convert_epics_to_ced_name, convert_ced_to_epics_name
