@@ -38,8 +38,6 @@ def run_nsga2_iterations(checkpoint: NSGA2, n_iters: int) -> Tuple[np.ndarray, n
     while checkpoint.has_next() and i < n_iters:
         checkpoint.next()
         i += 1
-        print(f"Done iter {i}, X is {type(checkpoint.result().X)}")
-        print(f"Done iter {i}, pop is {type(checkpoint.pop)}")
 
     return checkpoint.result().X, checkpoint.result().F, checkpoint
 
@@ -87,18 +85,19 @@ def run_greedy(problem, step_down: float, step_up: float, num_steps: int,
         F = np.array([out_opt['F']])
         init_energy = problem.calculate_energy(x_opt)
         checkpoint = {'x_opt': x_opt, 'out_opt': out_opt, 'X': X, 'F': F, 'init_energy': init_energy, 'x_init': x_init}
+        n_iter = 0
     else:
-        x_init = checkpoint['x_init']
         x_opt = checkpoint['x_opt']
         out_opt = checkpoint['out_opt']
         X = checkpoint['X']
         F = checkpoint['F']
         init_energy = checkpoint['init_energy']
+        n_iter = checkpoint['n_iter']
 
     # Try walking cavities down.  At each round (of num_steps) check for the cavity that gives the best reward and turn
     # it down.
     for j in range(num_steps):
-        print(f"Stepping down iteration {j}")
+        n_iter += 1
         best = None
         best_out = None
         best_idx = None
@@ -134,14 +133,10 @@ def run_greedy(problem, step_down: float, step_up: float, num_steps: int,
         X = np.append(X, x_opt.reshape(1, -1), axis=0)
         F = np.append(F, out_opt['F'].reshape(1, -1), axis=0)
 
-        # print(f"Stepped down cavity {best_idx} ({problem.cavity_config['optimized_input_names'][best_idx]}) from {x_init[best_idx]} to {x_opt[best_idx]}")
-        print(f"Cavity {best_idx} ({problem.cavity_config['optimized_input_names'][best_idx]}) {x_init[best_idx]} to {x_opt[best_idx]}")
-
     # Try to walk cavities up and recover lost energy
     energy_delta = problem.calculate_energy(x_opt) - init_energy
     j = 0
     while energy_delta < -0.1:
-        print(f"Stepping up iteration {j}.  Energy delta = {energy_delta}")
         best = None
         best_out = None
         best_idx = None
@@ -184,18 +179,16 @@ def run_greedy(problem, step_down: float, step_up: float, num_steps: int,
         X = np.append(X, x_opt.reshape(1, -1), axis=0)
         F = np.append(F, out_opt['F'].reshape(1, -1), axis=0)
         energy_delta = problem.calculate_energy(x_opt) - init_energy
-        # print(f"Stepped up cavity {best_idx} ({problem.cavity_config['optimized_input_names'][best_idx]}) from {x_init[best_idx]} to {x_opt[best_idx]}")
-        print(f"Cavity {best_idx} ({problem.cavity_config['optimized_input_names'][best_idx]}) {x_init[best_idx]} to {x_opt[best_idx]}")
-
 
     # Save the checkpoint in case we want to keep going
     checkpoint['x_opt'] = x_opt
     checkpoint['out_opt'] = out_opt
     checkpoint['X'] = X
     checkpoint['F'] = F
+    checkpoint['n_iter'] = n_iter
 
-    save_data_to_file(r"C:\Users\adamc\Dropbox\jlab\ai-field-emission\beam-study-2023-12-20\greedy-solution-test\greedy-10steps-0_5MVm.csv",
-                      problem=problem, X=X, F=F)
+    # save_data_to_file(r"C:\Users\adamc\Dropbox\jlab\ai-field-emission\beam-study-2023-12-20\greedy-solution-test\greedy-10steps-0_5MVm.csv",
+    #                   problem=problem, X=X, F=F)
 
     return X, F, checkpoint
 
@@ -214,7 +207,6 @@ def save_data_to_file(filename: str, problem, X: np.ndarray, F: np.ndarray):
 
     columns = problem.model.input_names + problem.model.output_names + list(problem.obj_names)
     out = np.array(out).reshape(len(out), -1)
-    print("out", out.shape)
     df = pd.DataFrame(out, columns=columns)
 
     df.to_csv(filename, index=False)
