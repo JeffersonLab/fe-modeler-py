@@ -12,19 +12,23 @@ from util import convert_ced_to_epics_name
 
 class Cavity:
 
-    def __init__(self, name: str, epics_name: str, gset: float, odvh: float, drvh: float, lower: float, upper: float,
-                 cavity_type: str, locked: bool = False, connect=False):
+    def __init__(self, name: str, epics_name: str, gset: float, odvh: float, drvh: float,
+                 lower: Optional[float], upper: Optional[float], cavity_type: str, locked: bool = False, connect=False):
         self.name = name
         self.epics_name = epics_name
         self.gset = float(gset)
-        self.odvh = float(odvh)
-        self.drvh = float(drvh)
-        self.lower = float(lower)
-        self.upper = float(upper)
+        self.lower = lower
+        self.upper = upper
 
         self.locked = locked
         if self.gset == 0:
             self.locked = True
+
+        # Guaranteed that odvh != None, is less than drvh, and is a float.  This matters elsewhere.
+        self.odvh = float(odvh)
+        self.drvh = float(drvh)
+        if self.odvh > self.drvh:
+            self.odvh = self.drvh
 
         self.cavity_type = cavity_type
         if cavity_type in ("C25", "C50", "C50T"):
@@ -45,28 +49,22 @@ class Cavity:
             elif self.lower < self.gset_min:
                 self.lower = self.gset_min
 
+            # We've already made sure that odvh != None and odvh <= drvh.
             if self.upper is None:
-                if self.odvh is not None:
-                    self.upper = self.odvh
-                elif self.drvh is not None:
-                    self.upper = self.drvh
+                self.upper = self.odvh
             else:
-                if self.odvh is not None:
-                    if self.upper > self.odvh:
-                        self.upper = self.odvh
-                else:
-                    if self.upper > self.drvh:
-                        self.upper = self.drvh
-                    elif self.upper < self.lower:
-                        self.upper = self.lower
+                if self.upper > self.odvh:
+                    self.upper = self.odvh
+
+        # Could have been passed in as integers
+        self.lower = float(self.lower)
+        self.upper = float(self.upper)
 
         # PVs that can be queried to get current control system values
         if connect:
             self.gset_pv = epics.PV(f"{epics_name}GSET")
             self.odvh_pv = epics.PV(f"{epics_name}ODVH")
             self.drvh_pv = epics.PV(f"{epics_name}GSET.DRVH")
-
-
 
     def update_to_epics_values(self, update_min: bool = False):
         # Each will raise exception if no value returned.  Query all before updating
@@ -147,15 +145,15 @@ def make_cavity_from_config(cfg: Dict[str, Any]) -> Cavity:
                   cavity_type=cfg['cavity_type'])
 
 
-def make_cavity(mya_df: pd.DataFrame, element: dict, lower: Optional[float],
-                upper: Optional[float]) -> Cavity:
+def make_cavity(mya_df: pd.DataFrame, element: dict, lower_range: Optional[float],
+                upper_range: Optional[float]) -> Cavity:
     """Create a cavity from MYA and CED data.
 
     Args:
         mya_df: A DataFrame containing GMES and GMES.DRVH PV data
         element: The cavity element from a CED inventory query
-        lower: GSET-relative lower bound for optimization problem
-        upper: GSET-relative upper bound for optimization problem
+        lower_range: GSET-relative lower bound for optimization problem
+        upper_range: GSET-relative upper bound for optimization problem
     """
 
     name = element['name']
@@ -175,11 +173,11 @@ def make_cavity(mya_df: pd.DataFrame, element: dict, lower: Optional[float],
     if gset == 0:
         locked = True
 
-    lb = lower
+    lb = lower_range
     if lb is not None:
         lb = gset + lb
 
-    ub = upper
+    ub = upper_range
     if ub is not None:
         ub = gset + ub
         if ub > odvh:
@@ -226,7 +224,7 @@ def generate_cavities(date: datetime, linac_name: str = "NL", deployment: str = 
 
     out = {}
     for elem in elements:
-        cavity = make_cavity(mya_df=df, element=elem, lower=lower, upper=upper)
+        cavity = make_cavity(mya_df=df, element=elem, lower_range=lower, upper_range=upper)
         out[cavity.name] = cavity
 
     return out
