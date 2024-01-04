@@ -99,6 +99,7 @@ class State:
         self.instance.fe_problem_ready = False
         self.instance.selected_solution_index = None
         self.instance.algorithm = None
+        self.instance.algorithm_name = None
         self.instance.candidate_outputs = None
         self.instance.candidate_fitness = None
         self.instance.candidate_solutions = None
@@ -118,6 +119,18 @@ class State:
             except Exception as ex:
                 self.instance.fe_problem_status = "Error loading"
                 raise ex
+
+    def get_algorithm_iteration_count(self):
+        """Get how many steps or generations the current optimizer has run."""
+        with self.lock:
+            if self.instance.algorithm is None:
+                return 0
+
+            # TODO: Look at making these counts the same.  Or make this better somehow.
+            if type(self.instance.algorithm) == dict:
+                return self.instance.algorithm['n_iter']
+            else:
+                return self.instance.algorithm.n_iter
 
     def get_candidate_solutions(self):
         with self.lock:
@@ -159,7 +172,31 @@ class State:
         with self.lock:
             return self.instance.algorithm
 
-    def run_greedy(self, step_down: float = -0.25, step_up: float = 0.1, num_steps: int = 10):
+    def run_optimizer(self, name, *args, **kw_args):
+        """This runs the optimizer specified by name passing it args and kw_args."""
+
+        # Check if we're switching algorithms.  If so, delete the existing algorithm
+        if self.instance.algorithm_name is not None and self.instance.algorithm_name != name:
+            self.instance.algorithm = None
+
+        # Make sure we track the name we're using this time
+        self.instance.algorithm_name = name
+
+        if name == "greedy":
+            self.__run_greedy(*args, **kw_args)
+        elif name == "nsga2":
+            self.__run_nsga2(*args, **kw_args)
+        else:
+            raise ValueError(f"Unsupported optimizer '{name}'")
+
+    def __run_greedy(self, step_down: float = -0.5, step_up: float = 0.1, num_steps: int = 10) -> None:
+        """Run the simple greed optimizer.  Make sure calling method invokes the lock to prevent multiple calls.
+
+        Args:
+            step_down: How large of step to try when stepping cavities down
+            step_up: How large of a step to try when stepping cavities back up to recover energy
+            num_steps: How many steps down to take
+        """
         with self.lock:
             X, F, self.instance.algorithm = run_greedy(problem=self.instance.fe_problem, step_down=step_down,
                                                        step_up=step_up, num_steps=num_steps,
@@ -178,27 +215,31 @@ class State:
             #            range(X.shape[0])]
             self.instance.candidate_outputs = np.concatenate(outputs, axis=0)
 
-    def run_nsga2(self, n_iters: int = 200):
-        with self.lock:
-            if self.instance.algorithm is None:
-                self.instance.algorithm = get_nsga2()
-                # self.instance.algorithm.setup(self.instance.fe_problem, termination=('n_gen', n_iters))
-                self.instance.algorithm.setup(self.instance.fe_problem)
+    def __run_nsga2(self, n_iters: int = 50) -> None:
+        """Run the nsga2 optimizer.  Make sure calling method invokes the lock to prevent multiple calls.
 
-            X, F, self.instance.algorithm = run_nsga2_iterations(self.instance.algorithm, n_iters=n_iters)
-            self.instance.candidate_solutions = X
-            self.instance.candidate_fitness = F
-            outputs = []
-            uq = []
-            for i in range(X.shape[0]):
-                o, u = self.instance.fe_problem.model.predict(self.instance.fe_problem.get_full_x(X[i, :]))
-                outputs.append(o)
-                # outputs.append(np.append(o, u))
-                # outputs.append(o)
-                # uq.append(u)
-            # outputs = [self.instance.fe_problem.model.predict(self.instance.fe_problem.get_full_x(X[i, :])) for i in
-            #            range(X.shape[0])]
-            self.instance.candidate_outputs = np.concatenate(outputs, axis=0)
+        Args:
+            n_iters: How many iterations to run the GA
+        """
+        if self.instance.algorithm is None:
+            self.instance.algorithm = get_nsga2()
+            # self.instance.algorithm.setup(self.instance.fe_problem, termination=('n_gen', n_iters))
+            self.instance.algorithm.setup(self.instance.fe_problem)
+
+        X, F, self.instance.algorithm = run_nsga2_iterations(self.instance.algorithm, n_iters=n_iters)
+        self.instance.candidate_solutions = X
+        self.instance.candidate_fitness = F
+        outputs = []
+        uq = []
+        for i in range(X.shape[0]):
+            o, u = self.instance.fe_problem.model.predict(self.instance.fe_problem.get_full_x(X[i, :]))
+            outputs.append(o)
+            # outputs.append(np.append(o, u))
+            # outputs.append(o)
+            # uq.append(u)
+        # outputs = [self.instance.fe_problem.model.predict(self.instance.fe_problem.get_full_x(X[i, :])) for i in
+        #            range(X.shape[0])]
+        self.instance.candidate_outputs = np.concatenate(outputs, axis=0)
 
     def get_characterization_plots(self) -> Tuple[Figure, Figure]:
         with self.lock:
