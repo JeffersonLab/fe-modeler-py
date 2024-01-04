@@ -182,19 +182,27 @@ class TriModelUQ(FEModel):
     # This model was trained using input data that was MinMax Scaled on [0, MAX_GRADIENT].
 
     def __init__(self, model_name: str, model_dir: str, max_gradient: float = 25.0) -> None:
+
         self.max_gradient = max_gradient
         self.config = None
         self.scalers = None
-        self.pred_model = None
+
+        # self.model and self.session handled in the FEModel parent class
+        self.qr1_file = None
         self.qr1_model = None
+        self.qr1_session = None
+        self.qr3_file = None
         self.qr3_model = None
+        self.qr3_session = None
 
         super().__init__(model_name, model_dir)
-
 
     def load_model(self, model_name: str, model_dir: str) -> None:
         self.model_dir = f"{model_dir}/{model_name}"
         self.model_name = model_name
+        self.model_file = f"{self.model_dir}/pred_model.onnx"
+        self.qr1_file = f"{self.model_dir}/qr1_model.onnx"
+        self.qr3_file = f"{self.model_dir}/qr3_model.onnx"
 
         # Read in descriptive info about model
         with open(f"{self.model_dir}/input_names.txt") as f:
@@ -210,22 +218,20 @@ class TriModelUQ(FEModel):
             self.config = json.load(config_file)
 
         self.scalers = self.config['scalers']
-        self.pred_model = self.get_model(self.config)
-        self.pred_model.load_weights(os.path.join(self.model_dir, 'pred_model_weights')).expect_partial()
-        self.qr1_model = self.get_model(self.config)
-        self.qr1_model.load_weights(os.path.join(self.model_dir, 'qr1_model_weights')).expect_partial()
-        self.qr3_model = self.get_model(self.config)
-        self.qr3_model.load_weights(os.path.join(self.model_dir, 'qr3_model_weights')).expect_partial()
 
-    def predict(self, data):
-        if len(data.shape) == 1:
-            data = data.reshape(1, -1)
+        # Load up the ONNX model files for use by application
+        self.session = rt.InferenceSession(self.model_file)
+        self.qr1_session = rt.InferenceSession(self.qr1_file)
+        self.qr3_session = rt.InferenceSession(self.qr3_file)
 
+    def predict(self, data: np.ndarray):
         data_dict = {'x': data, 'y': np.array(np.zeros(1))}
-        data = self.scale_data(data_dict)['x']
-        predictions = self.pred_model.predict(data, verbose=0)
-        first_quantiles = self.qr1_model.predict(data, verbose=0)
-        third_quantiles = self.qr3_model.predict(data, verbose=0)
+        data = self.scale_data(data_dict)['x'].reshape(1, -1)
+
+        predictions = self.session.run([self.session.get_outputs()[0].name], {"XScaled": data})[0]
+        first_quantiles = self.qr1_session.run([self.qr1_session.get_outputs()[0].name], {"XScaled": data})[0]
+        third_quantiles = self.qr3_session.run([self.qr3_session.get_outputs()[0].name], {"XScaled": data})[0]
+
         predictions = self.inverse_scale_predictions(predictions)
         first_quantiles = self.inverse_scale_predictions(first_quantiles)
         third_quantiles = self.inverse_scale_predictions(third_quantiles)
@@ -235,17 +241,6 @@ class TriModelUQ(FEModel):
         uq /= 2
 
         return predictions, uq
-
-    def get_model(self, config):
-        inputs = tf.keras.Input(shape=(len(config['x_columns']),))
-        x2 = tf.keras.layers.Dense(32, activation='swish')(inputs)
-        x2 = tf.keras.layers.Dense(32, activation='swish')(x2)
-        x2 = tf.keras.layers.Dense(16, activation='swish')(x2)
-        x2 = tf.keras.layers.Dense(8, activation='swish')(x2)
-        outputs = tf.keras.layers.Dense(len(config['y_columns']), activation='swish')(x2)
-        outputs = tf.keras.activations.selu(outputs)
-
-        return tf.keras.Model(inputs=inputs, outputs=outputs, name="FE_Model")
 
     def scale_data(self, data):
         x = data['x'] / self.max_gradient
