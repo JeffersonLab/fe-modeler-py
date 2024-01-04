@@ -165,8 +165,6 @@ class SolutionDetailPanel(FEWidget):
             # columns = [i for i in range(len(all_labels)) if "_gDsRt" in all_labels[i]]
             # columns = [i for i in range(len(all_labels)) if "_gDsRt" in all_labels[i]][0:6]
             columns = [i for i in range(len(all_labels)) if "_gDsRt" in all_labels[i]][0:13]
-            print(columns)
-            print(solution_info['solution_outputs'].shape)
             x_labels = [all_labels[i] for i in columns]
             x = np.array([solution_info['solution_outputs'][solution, i] for i in columns])
             x_init = np.array([solution_info['output_init'][i] for i in columns])
@@ -390,6 +388,8 @@ class RunWidget(FEWidget):
 
     runDone = Signal()
 
+    # TODO: Add a save solution set button!  And probably a load solution set button.
+
     def __init__(self):
         super().__init__()
         self.layout = QVBoxLayout()
@@ -403,12 +403,17 @@ class RunWidget(FEWidget):
 
         self.pv_button = QPushButton()
         self.pv_button.setText("Show PVs")
+        self.pv_button.setEnabled(False)
         self.pv_button.clicked.connect(self.show_caput_file)
+
+        self.optimizer_menu = QComboBox()
+        self.optimizer_menu.addItems(['nsga2', 'greedy'])
 
         self.layout.addWidget(self.run_btn)
         self.layout.addWidget(self.plot_button)
         self.layout.addWidget(self.pv_button)
         self.layout.addWidget(self.status_label)
+        self.layout.addWidget(self.optimizer_menu)
 
         self.setLayout(self.layout)
         self.n_iters = 750
@@ -424,11 +429,13 @@ class RunWidget(FEWidget):
     @Slot()
     def run_finished(self):
         self.run_btn.setEnabled(True)
+        self.plot_button.setEnabled(True)
 
     @Slot()
     def run_result(self, obj: object):
-        self.total_iterations += self.n_iters
-        self.send_notification(f"Optimization completed to iteration {self.total_iterations} without error")
+        count = State().get_algorithm_iteration_count()
+        self.send_notification(f"Optimization completed to iteration {count} without error")
+        self.pv_button.setEnabled(True)
         self.runDone.emit()
 
         info = State().get_solution_info()
@@ -439,10 +446,13 @@ class RunWidget(FEWidget):
 
     @Slot()
     def run_optimization(self, *args, **kwargs):
-        self.send_notification(f"Running optimization for {self.n_iters} iterations.")
+        optimizer = self.optimizer_menu.currentText()
+        self.send_notification(f"Running {optimizer} optimization.")
         self.run_btn.setEnabled(False)
+        self.plot_button.setEnabled(False)
+        self.pv_button.setEnabled(False)
 
-        worker = Worker(lambda: State().run_nsga2(n_iters=self.n_iters))
+        worker = Worker(lambda: State().run_optimizer(name=optimizer))
         worker.signals.finished.connect(self.run_finished)
         worker.signals.error.connect(self.run_error)
         worker.signals.result.connect(self.run_result)
