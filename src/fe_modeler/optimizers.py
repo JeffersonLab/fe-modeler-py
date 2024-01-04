@@ -42,7 +42,7 @@ def run_nsga2_iterations(checkpoint: NSGA2, n_iters: int) -> Tuple[np.ndarray, n
     return checkpoint.result().X, checkpoint.result().F, checkpoint
 
 
-def run_nsga2(problem, pop_size: int = 50, n_offsprings: int = 10, sbx_prob: float = 0.9, sbx_eta: float = 15,
+def run_nsga2(problem, pop_size: int = 100, n_offsprings: int = 100, sbx_prob: float = 0.9, sbx_eta: float = 15,
               pm_eta: float = 15, eliminate_duplicates: bool = True, n_gen: int = 50, seed: Optional[int] = None,
               save_history: bool = False, verbose: bool = False) -> Tuple[np.ndarray, np.ndarray]:
     """Run the NSGA2 optimizer against the defined optimization problem."""
