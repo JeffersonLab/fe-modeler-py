@@ -10,10 +10,8 @@ from pymoo.operators.mutation.pm import PM
 from pymoo.operators.sampling.rnd import FloatRandomSampling
 from pymoo.optimize import minimize
 from pymoo.termination import get_termination
+from pymoo.core.problem import ElementwiseProblem
 
-# from fe_modeler.model import FEProblem
-
-# from model import FEProblem
 
 
 def get_nsga2(pop_size: int = 100, n_offsprings: int = 100, sbx_prob: float = 0.9, sbx_eta: float = 15,
@@ -30,8 +28,13 @@ def get_nsga2(pop_size: int = 100, n_offsprings: int = 100, sbx_prob: float = 0.
     )
 
 
-def run_nsga2_iterations(checkpoint: NSGA2, n_iters: int) -> Tuple[np.ndarray, np.ndarray, Algorithm]:
+def run_nsga2_iterations(checkpoint: Optional[Algorithm], n_iters: int, fe_problem: ElementwiseProblem)\
+        -> Tuple[np.ndarray, np.ndarray, Algorithm]:
     """Run an existing pymoo NSGA2 algorithm for another round of iterations.  Returns the updated Algorithm."""
+
+    if checkpoint is None:
+        checkpoint = get_nsga2()
+        checkpoint.setup(fe_problem)
 
     i = 0
 
