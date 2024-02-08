@@ -645,28 +645,25 @@ class InputWidget(FEWidget):
 
     @Slot()
     def load_config(self):
-        dialog = QFileDialog(self)
-        dialog.setDirectory(State().get_config_dir())
-        # dialog.setFileMode(QFileDialog.FileMode.AnyFile)
-        if dialog.exec():
-            file_names = dialog.selectedFiles()
-            State().initialize_fe_problem(file_names[0])
-            self.send_notification(f"Reinitialized FE Problem using {file_names[0]}")
+        file_name, selected_filter = QFileDialog.getOpenFileName(self, caption="Choose a config file",
+                                                                 dir=State().get_config_dir(),
+                                                                 filter="JSON Files (*.json)")
+        if file_name is None or (len(file_name) == 0):
+            return
+        else:
+            State().initialize_fe_problem(file_name)
+            self.send_notification(f"Reinitialized FE Problem using {file_name}")
             self.finish.emit()
 
     @Slot()
     def save_config(self):
-        dialog = QFileDialog(self)
-        dialog.setDirectory(State().get_config_dir())
-        dialog.setFileMode(QFileDialog.FileMode.AnyFile)
-
-        # dialog.saveFileContent(State().output_config(), fileNameHint="custom.cfg")
-        file_name, modes = dialog.getSaveFileName()
+        file_name, selected_filter = QFileDialog.getSaveFileName(self, caption="Save Problem Configuration",
+                                                                 dir=State().get_config_dir(),
+                                                                 filter="JSON Files (*.json)")
         if file_name is None or (len(file_name) == 0):
             return
 
         file = QSaveFile(file_name, self)
-
         if file.open(QIODevice.WriteOnly | QIODevice.Text):
             out = QTextStream(file)
             out << State().output_config()
