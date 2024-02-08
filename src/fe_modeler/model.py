@@ -321,7 +321,7 @@ class FEProblem(ElementwiseProblem):
         self.x_init_all = self._included_locked(self.x_init)
 
         # Calculate the initial expected radiation after the problem has been initialized
-        out = self.evaluate(self.x_init)
+        out = self.evaluate_solution(self.x_init)
         self.fitness_init = out['F']
         pred, uq = self.model.predict(self.x_init_all)
         self.output_init = pred[0]
@@ -358,7 +358,7 @@ class FEProblem(ElementwiseProblem):
         else:
             return self._included_locked(x)
 
-    def evaluate(self, x: np.ndarray, *args, **kwargs) -> Dict[str, List[float]]:
+    def evaluate_solution(self, x: np.ndarray, *args, **kwargs) -> Dict[str, List[float]]:
         """Public method to evaluate a solution along constraints and objectives.
 
         Args:
