@@ -405,17 +405,13 @@ class FEProblem(ElementwiseProblem):
         f2 = -energy_delta  # Total energy gain change, negative to minimize the loss of energy gain
 
         if uq is None:
-            # Neutron IQR.  Assume the uncertainty is bigger for better solutions until model can tell me UQ
-            f3 = 1 / (0.001 + np.sqrt(np.fabs(f0)))
-            # Gamma IQR.  Assume the uncertainty is bigger for better solutions until model can tell me UQ
-            f4 = 1 / (0.001 + np.sqrt(np.fabs(f1)))
+            # If the model does not supply UQ information, then set the UQ at zero
+            f3 = 0
+            f4 = 0
         else:
             # We have actual UQ.  Assume bigger means more uncertain
-            nuq_idx = [i - len(rad[0]) for i in range(len(names)) if names[i].endswith("_nDsRt_UQ")]
-            guq_idx = [i - len(rad[0]) for i in range(len(names)) if names[i].endswith("_gDsRt_UQ")]
-
-            f3 = np.mean(uq[0, nuq_idx])
-            f4 = np.mean(uq[0, guq_idx])
+            f3 = np.mean(uq[0, n_idx])
+            f4 = np.mean(uq[0, g_idx])
 
         c0 = -self.max_energy_loss - energy_delta  # <=0  Don't drop total energy gain by more than max loss
         c1 = energy_delta - self.max_energy_gain  # <=0  Don't raise total energy gain by more than max gain.
