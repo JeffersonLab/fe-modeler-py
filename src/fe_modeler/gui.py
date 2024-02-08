@@ -8,7 +8,8 @@ import matplotlib
 from PySide6.QtCore import (QDateTime, Slot, Signal, QObject, QRunnable, QThreadPool, QSaveFile, QIODevice, QTextStream,
                             Qt)
 from PySide6.QtWidgets import QMainWindow, QVBoxLayout, QWidget, QLabel, QGridLayout, QComboBox, \
-    QDateTimeEdit, QPlainTextEdit, QDoubleSpinBox, QPushButton, QHBoxLayout, QTabWidget, QDialog, QFileDialog, QFrame
+    QDateTimeEdit, QPlainTextEdit, QDoubleSpinBox, QPushButton, QHBoxLayout, QTabWidget, QDialog, QFileDialog, QFrame, \
+    QSpinBox
 import pyqtgraph as pg
 import numpy as np
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
@@ -408,6 +409,7 @@ class RunWidget(FEWidget):
 
     def __init__(self):
         super().__init__()
+        self.iters_per_run = 50
         self.layout = QVBoxLayout()
         self.run_btn = QPushButton("Run")
         self.run_btn.clicked.connect(self.run_optimization)
@@ -425,6 +427,13 @@ class RunWidget(FEWidget):
         self.optimizer_menu = QComboBox()
         self.optimizer_menu.addItems(['nsga2', 'greedy'])
 
+        self.iters_input = QSpinBox()
+        self.iters_input.setMinimum(1)
+        self.iters_input.setMaximum(1_000_000)
+        self.iters_input.setSingleStep(1)
+        self.iters_input.setValue(self.iters_per_run)
+        self.iters_input.valueChanged.connect(self.update_iterations)
+
         self.save_button = QPushButton("Save")
         self.save_button.clicked.connect(self.save_solutions)
         self.disable_save()
@@ -434,6 +443,7 @@ class RunWidget(FEWidget):
         self.layout.addWidget(self.pv_button)
         self.layout.addWidget(self.optimizer_menu)
         self.layout.addWidget(self.save_button)
+        self.layout.addWidget(self.iters_input)
 
         self.setLayout(self.layout)
         self.n_iters = 750
@@ -443,6 +453,10 @@ class RunWidget(FEWidget):
         self.plot_window = None
 
         self.runDone.connect(self.enable_save)
+
+    @Slot()
+    def update_iterations(self, val):
+        self.iters_per_run = val
 
     @Slot()
     def disable_save(self):
@@ -498,7 +512,7 @@ class RunWidget(FEWidget):
         self.plot_button.setEnabled(False)
         self.pv_button.setEnabled(False)
 
-        worker = Worker(lambda: State().run_optimizer(name=optimizer))
+        worker = Worker(lambda: State().run_optimizer(name=optimizer, n_iters=self.iters_per_run))
         worker.signals.finished.connect(self.run_finished)
         worker.signals.error.connect(self.run_error)
         worker.signals.result.connect(self.run_result)
