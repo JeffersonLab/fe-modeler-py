@@ -96,12 +96,9 @@ class FEModel:
         fig_n, axs_n = plt.subplots(nrows=math.ceil(len(gsets_init)/16), ncols=16, figsize=(40, 60), sharey=True)
         fig_g, axs_g = plt.subplots(nrows=math.ceil(len(gsets_init)/16), ncols=16, figsize=(40, 60), sharey=True)
 
-        # Scan from one up to three down, the zeros are to make the starting point clear.
-        # steps = np.concatenate([np.zeros(10), np.linspace(0, 1, 101), np.linspace(1, -4, 501), np.zeros(10)])
-        steps = np.linspace(1, -3, 2)
-
+        # This defines the offsets from the cavities starting gradient that will be explored
+        steps = np.linspace(1, -3, 7)
         for i in range(len(gsets_init)):
-            print(f"Plotting cavity {i}")
             gradients = []
             n_rates = []
             g_rates = []
