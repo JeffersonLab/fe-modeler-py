@@ -13,7 +13,6 @@ from pymoo.termination import get_termination
 from pymoo.core.problem import ElementwiseProblem
 
 
-
 def get_nsga2(pop_size: int = 100, n_offsprings: int = 100, sbx_prob: float = 0.9, sbx_eta: float = 15,
               pm_eta: float = 15, eliminate_duplicates: bool = True) -> Algorithm:
     """Convenience function to create an instance of an NSGA2 optimization algorithm with sensible defaults"""
@@ -102,7 +101,6 @@ def run_greedy(problem, step_down: float, step_up: float, num_steps: int,
         n_iter += 1
         best = None
         best_out = None
-        best_idx = None
         for i in range(len(x_opt)):
             # Skip this cavity if it is already at its minimum value
             if x_opt[i] == problem.xl[i]:
@@ -122,12 +120,10 @@ def run_greedy(problem, step_down: float, step_up: float, num_steps: int,
             if best is None:
                 best = x
                 best_out = out
-                best_idx = i
             # Track F0 as this is total neutrons for the linac.  Other stuff is interesting, neutrons are king.
             elif out['F'][0] < best_out['F'][0]:
                 best = x
                 best_out = out
-                best_idx = i
 
         x_opt = best
         out_opt = best_out
@@ -140,7 +136,6 @@ def run_greedy(problem, step_down: float, step_up: float, num_steps: int,
     while energy_delta < -0.1:
         best = None
         best_out = None
-        best_idx = None
         for i in range(len(x_opt)):
             # Skip this cavity if it is already at its maximum value
             if x_opt[i] == problem.xu[i]:
@@ -166,12 +161,10 @@ def run_greedy(problem, step_down: float, step_up: float, num_steps: int,
             if best is None:
                 best = x
                 best_out = out
-                best_idx = i
             # Track F0 as this is total neutrons for the linac.  Other stuff is interesting, neutrons are king.
             elif out['F'][0] < best_out['F'][0]:
                 best = x
                 best_out = out
-                best_idx = i
 
         j += 1
         x_opt = best
@@ -186,9 +179,6 @@ def run_greedy(problem, step_down: float, step_up: float, num_steps: int,
     checkpoint['X'] = X
     checkpoint['F'] = F
     checkpoint['n_iter'] = n_iter
-
-    # save_data_to_file(r"C:\Users\adamc\Dropbox\jlab\ai-field-emission\beam-study-2023-12-20\greedy-solution-test\greedy-10steps-0_5MVm.csv",
-    #                   problem=problem, X=X, F=F)
 
     return X, F, checkpoint
 
