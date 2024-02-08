@@ -224,7 +224,7 @@ class State:
         """
         if self.instance.algorithm is None:
             self.instance.algorithm = get_nsga2()
-            self.instance.algorithm.setup(self.instance.fe_problem)
+            self.instance.algorithm.setup(self.instance.fe_problem, termination=('n_gen', 1_000_000))
 
         X, F, self.instance.algorithm = run_nsga2_iterations(self.instance.algorithm, n_iters=n_iters,
                                                              fe_problem=self.instance.fe_problem)
