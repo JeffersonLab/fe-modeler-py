@@ -502,9 +502,13 @@ class RunWidget(FEWidget):
     def show_characterization_plot(self):
         if State().is_fe_problem_ready():
             try:
-                fig_n, fig_g = State().get_characterization_plots()
-                self.plot_window = PlotWindow("Characterization Plots", figs={'neutron': fig_n, 'gamma': fig_g})
+                self.plot_window = PlotWindow("Characterization Plots")
+                self.plot_window.resize(1600, 900)
                 self.plot_window.show()
+                # This call takes awhile since it's creating ~400 subplots.  Could be a thread, but I don't think it's
+                # worth the trouble at this point.
+                fig_n, fig_g = State().get_characterization_plots()
+                self.plot_window.add_plots(figs={'neutron': fig_n, 'gamma': fig_g})
             except Exception as ex:
                 self.send_notification(f"Error getting characterization plots: {ex}")
         else:
