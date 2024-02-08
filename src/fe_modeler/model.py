@@ -53,10 +53,10 @@ class FEModel:
             raise RuntimeError("Must first load model")
 
         inputs = {self.session.get_inputs()[0].name: [x.astype(np.float32)]}
-        # result = self.session.run(None, inputs)[0]
-        # return result
 
         prediction = self.session.run(None, inputs)[0]
+        # Don't let radiation predictions be negative
+        prediction = np.where(prediction < 0, 0, prediction)
 
         # Fake some UQ output since this model doesn't do that.
         n_idx = [i for i in range(len(self.output_names)) if self.output_names[i].endswith("_nDsRt")]
@@ -225,6 +225,7 @@ class TriModelUQ(FEModel):
         data = self.scale_data(data_dict)['x'].reshape(1, -1)
 
         predictions = self.session.run([self.session.get_outputs()[0].name], {"XScaled": data})[0]
+
         first_quantiles = self.qr1_session.run([self.qr1_session.get_outputs()[0].name], {"XScaled": data})[0]
         third_quantiles = self.qr3_session.run([self.qr3_session.get_outputs()[0].name], {"XScaled": data})[0]
 
@@ -236,6 +237,8 @@ class TriModelUQ(FEModel):
         uq += np.abs(third_quantiles - predictions)
         uq /= 2
 
+        predictions = np.where(predictions < 0, 0, predictions)
+
         return predictions, uq
 
     def scale_data(self, data):
@@ -246,6 +249,7 @@ class TriModelUQ(FEModel):
     def inverse_scale_predictions(self, predictions):
         y = predictions * (self.scalers['y'][1] - self.scalers['y'][0]) + self.scalers['y'][0]
         return y
+
 
 
 class FEProblem(ElementwiseProblem):
@@ -394,13 +398,11 @@ class FEProblem(ElementwiseProblem):
         n_rad = rad[0, n_idx]
         g_rad = rad[0, g_idx]
 
-        gradient_delta = np.sum(x_all - self.x_init_all)
         energy_delta = self.energy_init - self.calculate_energy(x_all, all_x=True)
         # Objectives
         f0 = np.sum(n_rad)  # Total neutron dose
         f1 = np.sum(g_rad)  # Total gamma dose
-        # f2 = -gradient_delta  # Total gradient change, negative so we minimize the loss of gradient
-        f2 = -energy_delta  # Total energy gain change, negative so we minimize the loss of energy gain
+        f2 = -energy_delta  # Total energy gain change, negative to minimize the loss of energy gain
 
         if uq is None:
             # Neutron IQR.  Assume the uncertainty is bigger for better solutions until model can tell me UQ
