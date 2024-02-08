@@ -250,21 +250,24 @@ class TriModelUQ(FEModel):
 
 class FEProblem(ElementwiseProblem):
     def __init__(self, model_name: str, cavities: Dict[str, Cavity],
-                 obj_names: Tuple[str] = ('Total N. (rem/h)', 'Total G. (rem/h)', 'Gradient Loss (MV/m)',
+                 obj_names: Tuple[str] = ('Total N. (rem/h)', 'Total G. (rem/h)', 'Energy Loss (MeV)',
                                           'Avg. Neutron IQR', 'Avg. Gamma IQR'),
                  n_obj: int = 5, n_ieq_constr: int = 2,
-                 max_gradient_gain: float = 0.5, max_gradient_loss: float = 0.5):
+                 max_energy_gain: float = 0.5, max_energy_loss: float = 0.5):
 
         if len(obj_names) != n_obj:
             raise ValueError("Number of objectives does not match number of objective names")
+
+        # It's helpful to keep all the cavities information around.  Not just the ones currently being optimized.
+        self.all_cavities = cavities
 
         # self.model = FEModel(model_name=model_name, model_dir=util.MODEL_DIR)
         self.model = TriModelUQ(model_name=model_name, model_dir=util.MODEL_DIR)
         self.cavity_config = self.process_cavities(cavities, self.model.input_names)
         self.optimization_set = self.cavity_config['opt_cavities']
         self.x_init = self.cavity_config['gset_init']
-        self.max_gradient_gain = max_gradient_gain
-        self.max_gradient_loss = max_gradient_loss
+        self.max_energy_gain = max_energy_gain
+        self.max_energy_loss = max_energy_loss
         self.obj_names = obj_names
         locked_values = self.cavity_config['locked_values']
         locked_index = self.cavity_config['locked_index']
@@ -316,6 +319,7 @@ class FEProblem(ElementwiseProblem):
 
         # Save the initial input
         self.x_init_all = self._included_locked(self.x_init)
+        self.energy_init = self.calculate_energy(self.x_init_all, True)
 
         # Calculate the initial expected radiation after the problem has been initialized
         out = self.evaluate_solution(self.x_init)
@@ -324,14 +328,20 @@ class FEProblem(ElementwiseProblem):
         self.output_init = pred[0]
         self.output_init_uq = uq[0]
 
-        # It's helpful to keep all the cavities information around.  Not just the ones currently being optimized.
-        self.all_cavities = cavities
 
-    def calculate_energy(self, x: np.ndarray) -> float:
+    def calculate_energy(self, x: np.ndarray, all_x: bool = False) -> float:
         """Calculate the energy for all the cavities included in the underlying model.
 
-        Only supply the unlocked cavities."""
-        x_all = self.get_full_x(x)
+        Args:
+            x: The cavity gradients
+            all_x: True if all the modeled cavities are present, not just the unlocked ones, False otherwise.
+        """
+
+        if all_x:
+            x_all = x
+        else:
+            x_all = self.get_full_x(x)
+
         if len(x_all) != len(self.cavity_config['all_input_names']):
             raise ValueError("Can't calculate energy unless same number of gradients and cavities")
 
@@ -385,10 +395,12 @@ class FEProblem(ElementwiseProblem):
         g_rad = rad[0, g_idx]
 
         gradient_delta = np.sum(x_all - self.x_init_all)
+        energy_delta = self.energy_init - self.calculate_energy(x_all, all_x=True)
         # Objectives
         f0 = np.sum(n_rad)  # Total neutron dose
         f1 = np.sum(g_rad)  # Total gamma dose
-        f2 = -gradient_delta  # Total gradient change, negative so we minimize the loss of gradient
+        # f2 = -gradient_delta  # Total gradient change, negative so we minimize the loss of gradient
+        f2 = -energy_delta  # Total energy gain change, negative so we minimize the loss of energy gain
 
         if uq is None:
             # Neutron IQR.  Assume the uncertainty is bigger for better solutions until model can tell me UQ
@@ -403,8 +415,8 @@ class FEProblem(ElementwiseProblem):
             f3 = np.mean(uq[0, nuq_idx])
             f4 = np.mean(uq[0, guq_idx])
 
-        c0 = -self.max_gradient_loss - gradient_delta  # <=0  Don't drop total energy gain by more than max loss
-        c1 = gradient_delta - self.max_gradient_gain  # <=0  Don't raise total energy gain by more than max gain.
+        c0 = -self.max_energy_loss - energy_delta  # <=0  Don't drop total energy gain by more than max loss
+        c1 = energy_delta - self.max_energy_gain  # <=0  Don't raise total energy gain by more than max gain.
 
         out['G'] = [c0, c1]
         out['F'] = [f0, f1, f2, f3, f4]
