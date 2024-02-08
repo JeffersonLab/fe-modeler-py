@@ -196,17 +196,17 @@ class State:
         else:
             raise ValueError(f"Unsupported optimizer '{name}'")
 
-    def __run_greedy(self, step_down: float = -0.5, step_up: float = 0.1, num_steps: int = 10) -> None:
+    def __run_greedy(self, step_down: float = -0.5, step_up: float = 0.1, n_iters: int = 10) -> None:
         """Run the simple greed optimizer.  Make sure calling method invokes the lock to prevent multiple calls.
 
         Args:
             step_down: How large of step to try when stepping cavities down
             step_up: How large of a step to try when stepping cavities back up to recover energy
-            num_steps: How many steps down to take
+            n_iters: How many steps down to take
         """
         with self.lock:
             X, F, self.instance.algorithm = run_greedy(problem=self.instance.fe_problem, step_down=step_down,
-                                                       step_up=step_up, num_steps=num_steps,
+                                                       step_up=step_up, num_steps=n_iters,
                                                        checkpoint=self.instance.algorithm)
             self.instance.candidate_solutions = X
             self.instance.candidate_fitness = F
