@@ -124,6 +124,8 @@ class SolutionDetailPanel(FEWidget):
         self.layout = QHBoxLayout()
         self.layout.setContentsMargins(4, 2, 4, 2)
         self.relative = relative
+        self.init_color = 'y'
+        # self.init_color = (0xEB, 0x96, 0x05)
         label = QLabel(label_text)
         label.setFixedWidth(50)
         self.layout.addWidget(label)
@@ -177,7 +179,7 @@ class SolutionDetailPanel(FEWidget):
             xmin = xmin - xmin * 0.05
             xmax = max(np.max(x), np.max(x_init))
             xmax = xmax + xmax * 0.05
-            color = 'g'
+            color = (0x70, 0x82, 0x38)
             label_text = "Gamma Dose (rem/h)"
             if self.relative:
                 label_text = "Gamma Change (rem/h)"
@@ -209,8 +211,8 @@ class SolutionDetailPanel(FEWidget):
 
         else:
             b = pg.BarGraphItem(x=x_tick_numbers, height=x, width=0.8, brush=color)
-            b1 = pg.BarGraphItem(x=x_tick_numbers, y0=x_init, height=0.1, width=0.8, brush='y',
-                                 pen='y', alpha=0.5)
+            b1 = pg.BarGraphItem(x=x_tick_numbers, y0=x_init, height=0.001, width=0.8, brush=self.init_color,
+                                 pen=self.init_color, alpha=0.5)
             p.addItem(b)
             p.addItem(b1)
 
@@ -218,7 +220,6 @@ class SolutionDetailPanel(FEWidget):
         p.setXRange(0.5, len(x) + 0.5)
         p.setYRange(xmin, xmax)
         p.showGrid(y=True)
-        # p.setTitle(f"{self.kind}")
 
     def update_gradient_plot(self, solution: int):
         solution_info = State().get_solution_info()
@@ -264,8 +265,8 @@ class SolutionDetailPanel(FEWidget):
 
             else:
                 b = pg.BarGraphItem(x=x_ticks, height=ydata, width=0.8, brush='r', hoverable=True)
-                b1 = pg.BarGraphItem(x=x_ticks, y0=y_init, height=0.1, width=0.8, brush='y', pen='y', alpha=0.5,
-                                     hoverable=True)
+                b1 = pg.BarGraphItem(x=x_ticks, y0=y_init, height=0.001, width=0.8, brush=self.init_color,
+                                     pen=self.init_color, alpha=0.5, hoverable=True)
                 p.addItem(b)
                 p.addItem(b1)
 
@@ -282,6 +283,12 @@ class SolutionDetailPanel(FEWidget):
             p.setYRange(xmin, xmax)
             p.showGrid(y=True)
             p.setTitle(f"{zones[i]}")
+
+            # We don't want users to mess with these.  Only set of axis number are displayed across all the plots.
+            # If users go messing about, then the axis numbers won't match the plot, and the user can't get the plot
+            # back to the proper range.
+            p.setMouseEnabled(x=False, y=False)
+            p.hideButtons()
 
 
 class ObjectivePanel(FEWidget):
