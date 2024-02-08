@@ -24,7 +24,7 @@ class State:
             # Application state
             self.app_dir = os.path.realpath(os.path.dirname(__file__) + "/../..")
             self.config_dir = os.path.join(self.app_dir, "config")
-            self.config_dir = os.path.join(self.app_dir, "saves")
+            self.save_dir = os.path.join(self.app_dir, "saves")
             # self.model_name: str = 'my_model'
             self.model_name: str = 'uq_model_all_cavities_all_detectors_231216'
             self.linac: Optional[str] = None
