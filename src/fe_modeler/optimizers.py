@@ -82,8 +82,7 @@ def run_greedy(problem, step_down: float, step_up: float, num_steps: int,
     if checkpoint is None:
         x_init = problem.x_init.copy()
         x_opt = problem.x_init.copy()
-        out_opt = {}
-        problem._evaluate(x=x_opt, out=out_opt)
+        out_opt = problem.evaluate_solution(x=x_opt)
         X = np.array([x_opt])
         F = np.array([out_opt['F']])
         init_energy = problem.calculate_energy(x_opt)
@@ -118,8 +117,7 @@ def run_greedy(problem, step_down: float, step_up: float, num_steps: int,
 
             # Evaluate the solution.  Track the solution as a candidate if it is better than the last.
             # Since we start with best = None, this forces us to pick a cavity every round
-            out = {}
-            problem._evaluate(x, out)
+            out = problem.evaluate_solution(x)
             out['F'] = np.array(out['F'])
             if best is None:
                 best = x
@@ -163,8 +161,7 @@ def run_greedy(problem, step_down: float, step_up: float, num_steps: int,
 
             # Evaluate the solution.  Track the solution as a candidate if it is better than the last.
             # Since we start with best = None, this forces us to pick a cavity every round
-            out = {}
-            problem._evaluate(x, out)
+            out = problem.evaluate_solution(x)
             out['F'] = np.array(out['F'])
             if best is None:
                 best = x
