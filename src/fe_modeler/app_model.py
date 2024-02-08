@@ -226,7 +226,8 @@ class State:
             self.instance.algorithm = get_nsga2()
             self.instance.algorithm.setup(self.instance.fe_problem)
 
-        X, F, self.instance.algorithm = run_nsga2_iterations(self.instance.algorithm, n_iters=n_iters)
+        X, F, self.instance.algorithm = run_nsga2_iterations(self.instance.algorithm, n_iters=n_iters,
+                                                             fe_problem=self.instance.fe_problem)
         self.instance.candidate_solutions = X
         self.instance.candidate_fitness = F
         outputs = []
