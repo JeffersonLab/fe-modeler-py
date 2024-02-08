@@ -212,12 +212,9 @@ class State:
             for i in range(X.shape[0]):
                 o, u = self.instance.fe_problem.model.predict(self.instance.fe_problem.get_full_x(X[i, :]))
                 outputs.append(o)
-                # outputs.append(np.append(o, u))
-                # outputs.append(o)
-                # uq.append(u)
-            # outputs = [self.instance.fe_problem.model.predict(self.instance.fe_problem.get_full_x(X[i, :])) for i in
-            #            range(X.shape[0])]
+                uq.append(u)
             self.instance.candidate_outputs = np.concatenate(outputs, axis=0)
+            self.instance.candidate_uq = np.concatenate(uq, axis=0)
 
     def __run_nsga2(self, n_iters: int = 50) -> None:
         """Run the nsga2 optimizer.  Make sure calling method invokes the lock to prevent multiple calls.
@@ -227,7 +224,6 @@ class State:
         """
         if self.instance.algorithm is None:
             self.instance.algorithm = get_nsga2()
-            # self.instance.algorithm.setup(self.instance.fe_problem, termination=('n_gen', n_iters))
             self.instance.algorithm.setup(self.instance.fe_problem)
 
         X, F, self.instance.algorithm = run_nsga2_iterations(self.instance.algorithm, n_iters=n_iters)
@@ -238,12 +234,9 @@ class State:
         for i in range(X.shape[0]):
             o, u = self.instance.fe_problem.model.predict(self.instance.fe_problem.get_full_x(X[i, :]))
             outputs.append(o)
-            # outputs.append(np.append(o, u))
-            # outputs.append(o)
-            # uq.append(u)
-        # outputs = [self.instance.fe_problem.model.predict(self.instance.fe_problem.get_full_x(X[i, :])) for i in
-        #            range(X.shape[0])]
+            uq.append(u)
         self.instance.candidate_outputs = np.concatenate(outputs, axis=0)
+        self.instance.candidate_uq = np.concatenate(uq, axis=0)
 
     def get_characterization_plots(self) -> Tuple[Figure, Figure]:
         with self.lock:
