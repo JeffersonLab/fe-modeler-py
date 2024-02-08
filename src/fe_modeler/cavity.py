@@ -126,7 +126,9 @@ class Cavity:
             raise RuntimeError(f"Failed to get PV {pv.pvname}")
         return val
 
+    # noinspection PyRedeclaration
     def __str__(self):
+        """Produce a human-readable string than mimics JSON formatting.  Useful for debugging."""
         return ascii(self.__dict__)
 
 
