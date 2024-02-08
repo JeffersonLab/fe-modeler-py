@@ -148,46 +148,39 @@ class SolutionDetailPanel(FEWidget):
 
     def update_radiation_plot(self, solution: int):
         solution_info = State().get_solution_info()
+        all_labels = solution_info['output_names']
+        uq_color = 'b'
         if self.kind == 'neutron':
-            all_labels = solution_info['output_names']
-            # columns = [i for i in range(len(all_labels)) if "_nDsRt" in all_labels[i]]
-            # columns = [i for i in range(len(all_labels)) if "_nDsRt" in all_labels[i]][0:6]
-            columns = [i for i in range(len(all_labels)) if "_nDsRt" in all_labels[i]][0:13]
-            x_labels = [all_labels[i] for i in columns]
-            x = np.array([solution_info['solution_outputs'][solution, i] for i in columns])
-            x_init = np.array([solution_info['output_init'][i] for i in columns])
-            xmin = min(np.min(x), np.min(x_init))
-            xmin = xmin - xmin * 0.05
-            xmax = max(np.max(x), np.max(x_init))
-            xmax = xmax + xmax * 0.05
+            suffix = "_nDsRt"
             color = (128, 128, 128)
             label_text = "Neutron Dose (rem/h)"
             if self.relative:
                 label_text = "Neutron Change (rem/h)"
-                x = x - x_init
-                xmin = np.min(x)
-                xmax = np.max(x)
+
         elif self.kind == 'gamma':
-            all_labels = solution_info['output_names']
-            # columns = [i for i in range(len(all_labels)) if "_gDsRt" in all_labels[i]]
-            # columns = [i for i in range(len(all_labels)) if "_gDsRt" in all_labels[i]][0:6]
-            columns = [i for i in range(len(all_labels)) if "_gDsRt" in all_labels[i]][0:13]
-            x_labels = [all_labels[i] for i in columns]
-            x = np.array([solution_info['solution_outputs'][solution, i] for i in columns])
-            x_init = np.array([solution_info['output_init'][i] for i in columns])
-            xmin = min(np.min(x), np.min(x_init))
-            xmin = xmin - xmin * 0.05
-            xmax = max(np.max(x), np.max(x_init))
-            xmax = xmax + xmax * 0.05
+            suffix = "_gDsRt"
             color = (0x70, 0x82, 0x38)
             label_text = "Gamma Dose (rem/h)"
             if self.relative:
                 label_text = "Gamma Change (rem/h)"
-                x = x - x_init
-                xmin = np.min(x)
-                xmax = np.max(x)
+
         else:
             raise ValueError("Unsupported 'kind' parameter")
+
+        # Common to both gamma and neutron
+        columns = [i for i in range(len(all_labels)) if suffix in all_labels[i]]
+        x_labels = [all_labels[i] for i in columns]
+        x = np.array([solution_info['solution_outputs'][solution, i] for i in columns])
+        uq = np.array([solution_info['solution_uqs'][solution, i] for i in columns])
+        x_init = np.array([solution_info['output_init'][i] for i in columns])
+        xmin = min(np.min(x), np.min(x_init))
+        xmin = xmin - xmin * 0.05
+        xmax = max(np.max(x), np.max(x_init))
+        xmax = xmax + xmax * 0.05
+        if self.relative:
+            x = x - x_init
+            xmin = np.min(x)
+            xmax = np.max(x)
 
         # We want to present the data as though it were categorical.  Seems in pyqtgraph you have to manually do the
         # mapping between the numerical coordinates and the string names.
@@ -205,6 +198,7 @@ class SolutionDetailPanel(FEWidget):
             # on screen jitter vs dropping the entire layout and recreating.
             p.clear()
 
+        # Relative plots doesn't need the bar for where the initial starting point was since that is at zero.
         if self.relative:
             b = pg.BarGraphItem(x=x_tick_numbers, height=x, width=0.8, brush=color)
             p.addItem(b)
