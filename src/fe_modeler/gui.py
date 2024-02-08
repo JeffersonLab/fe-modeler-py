@@ -32,6 +32,7 @@ class MainWindow(QMainWindow):
         self.input_widget = InputWidget()
         self.input_widget.notify.connect(self.message_widget.appendPlainText)
         self.input_panel = QFrame()
+        # noinspection PyUnresolvedReferences
         self.input_panel.setFrameStyle(QFrame.StyledPanel)
         layout = QHBoxLayout()
         layout.addWidget(self.input_widget)
@@ -41,6 +42,7 @@ class MainWindow(QMainWindow):
         self.controls_widget = RunWidget()
         self.controls_widget.notify.connect(self.message_widget.appendPlainText)
         self.controls_panel = QFrame()
+        # noinspection PyUnresolvedReferences
         self.controls_panel.setFrameStyle(QFrame.StyledPanel)
         layout = QHBoxLayout()
         layout.addWidget(self.controls_widget)
@@ -52,6 +54,7 @@ class MainWindow(QMainWindow):
         # Make the objective panel and wire it up to the high-level app controls
         self.objective_widget = ObjectivePanel()
         self.objective_panel = QFrame()
+        # noinspection PyUnresolvedReferences
         self.objective_panel.setFrameStyle(QFrame.StyledPanel)
         layout = QHBoxLayout()
         layout.addWidget(self.objective_widget)
@@ -73,6 +76,7 @@ class MainWindow(QMainWindow):
 
         # Put all the widgets for a specific solution into a single panel
         self.solution_panel = QFrame()
+        # noinspection PyUnresolvedReferences
         self.solution_panel.setFrameStyle(QFrame.StyledPanel)
         layout = QGridLayout()
         layout.addWidget(self.neutron_widget, 0, 0, 1, 3)
@@ -114,7 +118,7 @@ class FEWidget(QWidget):
 class SolutionDetailPanel(FEWidget):
     """A widget for displaying the absolute gradients in the linac for a particular candidate solution"""
 
-    def __init__(self, label_text:str, kind: str, relative: bool = False):
+    def __init__(self, label_text: str, kind: str, relative: bool = False):
         super().__init__()
 
         self.layout = QHBoxLayout()
@@ -302,8 +306,9 @@ class ObjectivePanel(FEWidget):
                        'init': [(255, 0, 0, 128), (255, 0, 0, 255)]}
 
     @Slot()
-    def update_plots(self, *args, **kwargs):
-        # def plot_results_outputs(F, f_init, objective_labels):
+    def update_plots(self):
+        """Update all the objective function plots."""
+
         solution_info = State().get_solution_info()
         F = solution_info['fitness_set']
         F_init = solution_info['fitness_init']
@@ -344,8 +349,13 @@ class ObjectivePanel(FEWidget):
         if last is not None:
             last.sigClicked.emit(last, last.points(), None)
 
+    # noinspection PyUnusedLocal
     @Slot()
     def solution_clicked(self, plot, points, ev):
+        """Update the application for the selected solution.
+
+        Note: Not all arguments are used, but the signature needs to match a 3rd party signal.
+        """
 
         # If multiple points were clicked (e.g., zoomed out overlap), just take the first one.
         if len(points) > 0:
@@ -463,20 +473,18 @@ class RunWidget(FEWidget):
         self.plot_button.setEnabled(True)
 
     @Slot()
-    def run_result(self, obj: object):
+    def run_result(self):
         count = State().get_algorithm_iteration_count()
         self.send_notification(f"Optimization completed to iteration {count} without error")
         self.pv_button.setEnabled(True)
         self.runDone.emit()
-
-        info = State().get_solution_info()
 
     @Slot()
     def run_error(self, err_obj):
         self.send_notification(f"Optimization failed. {err_obj[0]}: {err_obj[1]}\n{err_obj[2]}")
 
     @Slot()
-    def run_optimization(self, *args, **kwargs):
+    def run_optimization(self):
         optimizer = self.optimizer_menu.currentText()
         self.send_notification(f"Running {optimizer} optimization.")
         self.run_btn.setEnabled(False)
@@ -501,7 +509,6 @@ class RunWidget(FEWidget):
                 self.send_notification(f"Error getting characterization plots: {ex}")
         else:
             self.send_notification(f"Error getting characterization plots. FEProblem not initialized.")
-
 
     @Slot()
     def show_caput_file(self):
@@ -617,7 +624,7 @@ class InputWidget(FEWidget):
         self.send_notification(f"Error processing inputs.  {exectype}: {value}\n{format_exc}")
         self.apply_button.setEnabled(True)
 
-    def update_fe_problem(self, result):
+    def update_fe_problem(self):
         """Update the application's FEProblem object based on the new inputs"""
         self.send_notification("Updating FEProblem definition")
         worker = Worker(State().initialize_fe_problem)
@@ -633,7 +640,7 @@ class InputWidget(FEWidget):
         self.finish.emit()
 
     @Slot()
-    def params_updated(self, *args, **kwargs):
+    def params_updated(self):
         """Slot for when any widget updates a parameter value.
 
         This is lower performance, but simplifies the code.
@@ -647,7 +654,7 @@ class InputWidget(FEWidget):
                                          gset_lbound=self.lower_selector.value(),
                                          gset_ubound=self.upper_selector.value(),
                                          config_datetime=self.date_selector.dateTime().toPython())
-        except:
+        except Exception:
             self.send_notification("Error processing input fields")
             self.apply_button.setEnabled(True)
         else:
@@ -709,12 +716,13 @@ class PlotWindow(QTabWidget):
     This will display one matplotlib Figure per tab.  The keys of figs will be tab names.
     """
 
-    def __init__(self, title: str, figs: Dict[str, Figure]):
+    def __init__(self, title: str):
         super().__init__()
         self.setWindowTitle(title)
 
         matplotlib.use("Qt5Agg")
 
+    def add_plots(self, figs: Dict[str, Figure]):
         for fig in figs.keys():
             self.addTab(FigureCanvasQTAgg(figs[fig]), fig)
 
@@ -767,7 +775,7 @@ class Worker(QRunnable):
         try:
             # Run the task
             result = self.fn(*self.args, **self.kwargs)
-        except:
+        except Exception:
             # Fail - print exceptions to the console and return exc info over signal
             traceback.print_exc()
             exctype, value = sys.exc_info()[:2]
