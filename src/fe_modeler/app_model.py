@@ -40,6 +40,7 @@ class State:
             self.detectors: Optional[Dict[str, Detector]] = None
 
             self.candidate_solutions = None
+            self.candidate_uq = None
             self.candidate_fitness = None
             self.candidate_outputs = None
             self.selected_solution_index = None
@@ -107,6 +108,7 @@ class State:
         self.instance.candidate_outputs = None
         self.instance.candidate_fitness = None
         self.instance.candidate_solutions = None
+        self.instance.candidate_uq = None
 
     def initialize_fe_problem(self, config_file: Optional[str] = None):
         with self.lock:
@@ -161,6 +163,7 @@ class State:
 
         return {'solution_set': solution_set,
                 'solution_outputs': self.instance.candidate_outputs,
+                'solution_uqs': self.instance.candidate_uq,
                 'fitness_set': self.instance.candidate_fitness,
                 'input_names': self.instance.fe_problem.model.input_names,
                 'output_names': self.instance.fe_problem.model.output_names,
