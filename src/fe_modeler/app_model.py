@@ -131,7 +131,7 @@ class State:
                 return 0
 
             # TODO: Look at making these counts the same.  Or make this better somehow.
-            if type(self.instance.algorithm) == dict:
+            if isinstance(self.instance.algorithm, dict):
                 return self.instance.algorithm['n_iter']
             else:
                 return self.instance.algorithm.n_iter
