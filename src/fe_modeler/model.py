@@ -321,8 +321,7 @@ class FEProblem(ElementwiseProblem):
         self.x_init_all = self._included_locked(self.x_init)
 
         # Calculate the initial expected radiation after the problem has been initialized
-        out = {}
-        self._evaluate(self.x_init, out=out)
+        out = self.evaluate(self.x_init)
         self.fitness_init = out['F']
         pred, uq = self.model.predict(self.x_init_all)
         self.output_init = pred[0]
@@ -359,7 +358,25 @@ class FEProblem(ElementwiseProblem):
         else:
             return self._included_locked(x)
 
+    def evaluate(self, x: np.ndarray, *args, **kwargs) -> Dict[str, List[float]]:
+        """Public method to evaluate a solution along constraints and objectives.
+
+        Args:
+            x: An array containing the unlocked values of a solution.  Will be combined with the locked by this method.
+        """
+
+        out = {}
+        self._evaluate(x, out)
+        return out
+
     def _evaluate(self, x, out, *args, **kwargs):
+        """Protected method to evaluate a solution along constraints and objectives required by pymoo interface.
+
+        Args:
+            x: An array containing the unlocked values of a solution.  Will be combined with the locked by this method.
+            out: A dictionary used to track the results of the evaluation, typically managed by the pymoo interface.
+        """
+
         x_all = self._included_locked(x)
         rad, uq = self.model.predict(x_all)
 
