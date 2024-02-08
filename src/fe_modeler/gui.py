@@ -5,13 +5,15 @@ from datetime import datetime
 from typing import Optional, Dict
 
 import matplotlib
-from PySide6.QtCore import QDateTime, Slot, Signal, QObject, QRunnable, QThreadPool, QSaveFile, QIODevice, QTextStream
+from PySide6.QtCore import (QDateTime, Slot, Signal, QObject, QRunnable, QThreadPool, QSaveFile, QIODevice, QTextStream,
+                            Qt)
 from PySide6.QtWidgets import QMainWindow, QVBoxLayout, QWidget, QLabel, QGridLayout, QComboBox, \
     QDateTimeEdit, QPlainTextEdit, QDoubleSpinBox, QPushButton, QHBoxLayout, QTabWidget, QDialog, QFileDialog, QFrame
 import pyqtgraph as pg
 import numpy as np
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
+from pyqtgraph import mkPen
 
 from app_model import State
 from util import convert_ced_to_epics_name, get_all_zones_epicsnames, convert_epics_to_ced_name
@@ -149,7 +151,7 @@ class SolutionDetailPanel(FEWidget):
     def update_radiation_plot(self, solution: int):
         solution_info = State().get_solution_info()
         all_labels = solution_info['output_names']
-        uq_color = 'b'
+        uq_pen = mkPen(color=(200, 200, 200), width=1, style=Qt.DotLine)
         if self.kind == 'neutron':
             suffix = "_nDsRt"
             color = (128, 128, 128)
@@ -184,7 +186,7 @@ class SolutionDetailPanel(FEWidget):
 
         # We want to present the data as though it were categorical.  Seems in pyqtgraph you have to manually do the
         # mapping between the numerical coordinates and the string names.
-        x_tick_numbers = [i+1 for i in range(len(x_labels))]
+        x_tick_numbers = np.array([i+1 for i in range(len(x_labels))])
         x_tick_strings = [label[3:7] for label in x_labels]
         x_ticks = [dict(zip(x_tick_numbers, x_tick_strings)).items()]
         string_axis = pg.AxisItem(orientation='bottom')
@@ -204,11 +206,15 @@ class SolutionDetailPanel(FEWidget):
             p.addItem(b)
 
         else:
-            b = pg.BarGraphItem(x=x_tick_numbers, height=x, width=0.8, brush=color)
+            b = pg.BarGraphItem(x=x_tick_numbers, height=x, width=0.8, brush=color, pen=color)
             b1 = pg.BarGraphItem(x=x_tick_numbers, y0=x_init, height=0.001, width=0.8, brush=self.init_color,
                                  pen=self.init_color, alpha=0.5)
             p.addItem(b)
             p.addItem(b1)
+
+            # Add error bars to represent the model's uncertainty
+            eb = pg.ErrorBarItem(x=x_tick_numbers, y=x, top=uq, bottom=uq, pen=uq_pen, beam=0.4)
+            p.addItem(eb)
 
         p.setLabel("left", text=label_text)
         p.setXRange(0.5, len(x) + 0.5)
