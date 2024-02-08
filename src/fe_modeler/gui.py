@@ -1,3 +1,4 @@
+import pickle
 import sys
 import traceback
 from datetime import datetime
@@ -388,8 +389,6 @@ class RunWidget(FEWidget):
 
     runDone = Signal()
 
-    # TODO: Add a save solution set button!  And probably a load solution set button.
-
     def __init__(self):
         super().__init__()
         self.layout = QVBoxLayout()
@@ -409,11 +408,15 @@ class RunWidget(FEWidget):
         self.optimizer_menu = QComboBox()
         self.optimizer_menu.addItems(['nsga2', 'greedy'])
 
+        self.save_button = QPushButton("Save")
+        self.save_button.clicked.connect(self.save_solutions)
+        self.disable_save()
+
         self.layout.addWidget(self.run_btn)
         self.layout.addWidget(self.plot_button)
         self.layout.addWidget(self.pv_button)
-        self.layout.addWidget(self.status_label)
         self.layout.addWidget(self.optimizer_menu)
+        self.layout.addWidget(self.save_button)
 
         self.setLayout(self.layout)
         self.n_iters = 750
@@ -421,6 +424,34 @@ class RunWidget(FEWidget):
 
         # Keep a reference to the sometimes show characterization plot window so that it can persis
         self.plot_window = None
+
+        self.runDone.connect(self.enable_save)
+
+    @Slot()
+    def disable_save(self):
+        """Make it so the widget cannot save the solutions.  Disables the button."""
+        self.save_button.setEnabled(False)
+
+    @Slot()
+    def enable_save(self):
+        """Make it so the widget can save the solutions.  Enables the button."""
+        self.save_button.setEnabled(True)
+
+    @Slot()
+    def save_solutions(self):
+        try:
+            file_name, selected_filter = QFileDialog.getSaveFileName(self, caption="Save Solution Information",
+                                                                     dir=State().get_save_dir(),
+                                                                     filter="PKL Files (*.pkl)")
+            if file_name is None or (len(file_name) == 0):
+                return
+
+            with open(file_name, 'wb') as f:
+                content = {"solution_info": State().get_solution_info(),
+                           "config": State().output_config()}
+                pickle.dump(content, f)
+        except Exception as e:
+            self.send_notification(f"Error opening save file: {e}")
 
     @Slot()
     def reset_iterations(self):
