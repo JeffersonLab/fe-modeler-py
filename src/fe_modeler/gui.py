@@ -1,16 +1,20 @@
+import pickle
 import sys
 import traceback
 from datetime import datetime
 from typing import Optional, Dict
 
 import matplotlib
-from PySide6.QtCore import QDateTime, Slot, Signal, QObject, QRunnable, QThreadPool, QSaveFile, QIODevice, QTextStream
+from PySide6.QtCore import (QDateTime, Slot, Signal, QObject, QRunnable, QThreadPool, QSaveFile, QIODevice, QTextStream,
+                            Qt)
 from PySide6.QtWidgets import QMainWindow, QVBoxLayout, QWidget, QLabel, QGridLayout, QComboBox, \
-    QDateTimeEdit, QPlainTextEdit, QDoubleSpinBox, QPushButton, QHBoxLayout, QTabWidget, QDialog, QFileDialog, QFrame
+    QDateTimeEdit, QPlainTextEdit, QDoubleSpinBox, QPushButton, QHBoxLayout, QTabWidget, QDialog, QFileDialog, QFrame, \
+    QSpinBox
 import pyqtgraph as pg
 import numpy as np
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
+from pyqtgraph import mkPen
 
 from app_model import State
 from util import convert_ced_to_epics_name, get_all_zones_epicsnames, convert_epics_to_ced_name
@@ -31,6 +35,7 @@ class MainWindow(QMainWindow):
         self.input_widget = InputWidget()
         self.input_widget.notify.connect(self.message_widget.appendPlainText)
         self.input_panel = QFrame()
+        # noinspection PyUnresolvedReferences
         self.input_panel.setFrameStyle(QFrame.StyledPanel)
         layout = QHBoxLayout()
         layout.addWidget(self.input_widget)
@@ -40,6 +45,7 @@ class MainWindow(QMainWindow):
         self.controls_widget = RunWidget()
         self.controls_widget.notify.connect(self.message_widget.appendPlainText)
         self.controls_panel = QFrame()
+        # noinspection PyUnresolvedReferences
         self.controls_panel.setFrameStyle(QFrame.StyledPanel)
         layout = QHBoxLayout()
         layout.addWidget(self.controls_widget)
@@ -51,6 +57,7 @@ class MainWindow(QMainWindow):
         # Make the objective panel and wire it up to the high-level app controls
         self.objective_widget = ObjectivePanel()
         self.objective_panel = QFrame()
+        # noinspection PyUnresolvedReferences
         self.objective_panel.setFrameStyle(QFrame.StyledPanel)
         layout = QHBoxLayout()
         layout.addWidget(self.objective_widget)
@@ -72,6 +79,7 @@ class MainWindow(QMainWindow):
 
         # Put all the widgets for a specific solution into a single panel
         self.solution_panel = QFrame()
+        # noinspection PyUnresolvedReferences
         self.solution_panel.setFrameStyle(QFrame.StyledPanel)
         layout = QGridLayout()
         layout.addWidget(self.neutron_widget, 0, 0, 1, 3)
@@ -113,12 +121,14 @@ class FEWidget(QWidget):
 class SolutionDetailPanel(FEWidget):
     """A widget for displaying the absolute gradients in the linac for a particular candidate solution"""
 
-    def __init__(self, label_text:str, kind: str, relative: bool = False):
+    def __init__(self, label_text: str, kind: str, relative: bool = False):
         super().__init__()
 
         self.layout = QHBoxLayout()
         self.layout.setContentsMargins(4, 2, 4, 2)
         self.relative = relative
+        self.init_color = 'y'
+        # self.init_color = (0xEB, 0x96, 0x05)
         label = QLabel(label_text)
         label.setFixedWidth(50)
         self.layout.addWidget(label)
@@ -141,46 +151,43 @@ class SolutionDetailPanel(FEWidget):
 
     def update_radiation_plot(self, solution: int):
         solution_info = State().get_solution_info()
+        all_labels = solution_info['output_names']
+        uq_pen = mkPen(color=(200, 200, 200), width=1, style=Qt.DotLine)
         if self.kind == 'neutron':
-            all_labels = solution_info['output_names']
-            columns = [i for i in range(len(all_labels)) if "_nDsRt" in all_labels[i]]
-            x_labels = [all_labels[i] for i in columns]
-            x = np.array([solution_info['solution_outputs'][solution, i] for i in columns])
-            x_init = np.array([solution_info['output_init'][i] for i in columns])
-            xmin = min(np.min(x), np.min(x_init))
-            xmin = xmin - xmin * 0.05
-            xmax = max(np.max(x), np.max(x_init))
-            xmax = xmax + xmax * 0.05
+            suffix = "_nDsRt"
             color = (128, 128, 128)
             label_text = "Neutron Dose (rem/h)"
             if self.relative:
                 label_text = "Neutron Change (rem/h)"
-                x = x - x_init
-                xmin = np.min(x)
-                xmax = np.max(x)
+
         elif self.kind == 'gamma':
-            all_labels = solution_info['output_names']
-            columns = [i for i in range(len(all_labels)) if "_gDsRt" in all_labels[i]]
-            x_labels = [all_labels[i] for i in columns]
-            x = np.array([solution_info['solution_outputs'][solution, i] for i in columns])
-            x_init = np.array([solution_info['output_init'][i] for i in columns])
-            xmin = min(np.min(x), np.min(x_init))
-            xmin = xmin - xmin * 0.05
-            xmax = max(np.max(x), np.max(x_init))
-            xmax = xmax + xmax * 0.05
-            color = 'g'
+            suffix = "_gDsRt"
+            color = (0x70, 0x82, 0x38)
             label_text = "Gamma Dose (rem/h)"
             if self.relative:
                 label_text = "Gamma Change (rem/h)"
-                x = x - x_init
-                xmin = np.min(x)
-                xmax = np.max(x)
+
         else:
             raise ValueError("Unsupported 'kind' parameter")
 
+        # Common to both gamma and neutron
+        columns = [i for i in range(len(all_labels)) if suffix in all_labels[i]]
+        x_labels = [all_labels[i] for i in columns]
+        x = np.array([solution_info['solution_outputs'][solution, i] for i in columns])
+        uq = np.array([solution_info['solution_uqs'][solution, i] for i in columns])
+        x_init = np.array([solution_info['output_init'][i] for i in columns])
+        xmin = min(np.min(x), np.min(x_init))
+        xmin = xmin - xmin * 0.05
+        xmax = max(np.max(x), np.max(x_init))
+        xmax = xmax + xmax * 0.05
+        if self.relative:
+            x = x - x_init
+            xmin = np.min(x)
+            xmax = np.max(x)
+
         # We want to present the data as though it were categorical.  Seems in pyqtgraph you have to manually do the
         # mapping between the numerical coordinates and the string names.
-        x_tick_numbers = [i+1 for i in range(len(x_labels))]
+        x_tick_numbers = np.array([i+1 for i in range(len(x_labels))])
         x_tick_strings = [label[3:7] for label in x_labels]
         x_ticks = [dict(zip(x_tick_numbers, x_tick_strings)).items()]
         string_axis = pg.AxisItem(orientation='bottom')
@@ -194,22 +201,26 @@ class SolutionDetailPanel(FEWidget):
             # on screen jitter vs dropping the entire layout and recreating.
             p.clear()
 
+        # Relative plots doesn't need the bar for where the initial starting point was since that is at zero.
         if self.relative:
             b = pg.BarGraphItem(x=x_tick_numbers, height=x, width=0.8, brush=color)
             p.addItem(b)
 
         else:
-            b = pg.BarGraphItem(x=x_tick_numbers, height=x, width=0.8, brush=color)
-            b1 = pg.BarGraphItem(x=x_tick_numbers, y0=x_init, height=0.1, width=0.8, brush='y',
-                                 pen='y', alpha=0.5)
+            b = pg.BarGraphItem(x=x_tick_numbers, height=x, width=0.8, brush=color, pen=color)
+            b1 = pg.BarGraphItem(x=x_tick_numbers, y0=x_init, height=0.001, width=0.8, brush=self.init_color,
+                                 pen=self.init_color, alpha=0.5)
             p.addItem(b)
             p.addItem(b1)
+
+            # Add error bars to represent the model's uncertainty
+            eb = pg.ErrorBarItem(x=x_tick_numbers, y=x, top=uq, bottom=uq, pen=uq_pen, beam=0.4)
+            p.addItem(eb)
 
         p.setLabel("left", text=label_text)
         p.setXRange(0.5, len(x) + 0.5)
         p.setYRange(xmin, xmax)
         p.showGrid(y=True)
-        # p.setTitle(f"{self.kind}")
 
     def update_gradient_plot(self, solution: int):
         solution_info = State().get_solution_info()
@@ -255,8 +266,8 @@ class SolutionDetailPanel(FEWidget):
 
             else:
                 b = pg.BarGraphItem(x=x_ticks, height=ydata, width=0.8, brush='r', hoverable=True)
-                b1 = pg.BarGraphItem(x=x_ticks, y0=y_init, height=0.1, width=0.8, brush='y', pen='y', alpha=0.5,
-                                     hoverable=True)
+                b1 = pg.BarGraphItem(x=x_ticks, y0=y_init, height=0.001, width=0.8, brush=self.init_color,
+                                     pen=self.init_color, alpha=0.5, hoverable=True)
                 p.addItem(b)
                 p.addItem(b1)
 
@@ -274,6 +285,12 @@ class SolutionDetailPanel(FEWidget):
             p.showGrid(y=True)
             p.setTitle(f"{zones[i]}")
 
+            # We don't want users to mess with these.  Only set of axis number are displayed across all the plots.
+            # If users go messing about, then the axis numbers won't match the plot, and the user can't get the plot
+            # back to the proper range.
+            p.setMouseEnabled(x=False, y=False)
+            p.hideButtons()
+
 
 class ObjectivePanel(FEWidget):
     # A solution was clicked on one of the objective plots.  Signal includes the index of the solution.
@@ -282,7 +299,6 @@ class ObjectivePanel(FEWidget):
     def __init__(self):
 
         super().__init__()
-        # self.delta_panel = delta_panel
         self.obj_layout = QHBoxLayout()
         self.obj_layout.setContentsMargins(4, 2, 4, 2)
         label = QLabel("Obj.\nFunc.")
@@ -297,8 +313,9 @@ class ObjectivePanel(FEWidget):
                        'init': [(255, 0, 0, 128), (255, 0, 0, 255)]}
 
     @Slot()
-    def update_plots(self, *args, **kwargs):
-        # def plot_results_outputs(F, f_init, objective_labels):
+    def update_plots(self):
+        """Update all the objective function plots."""
+
         solution_info = State().get_solution_info()
         F = solution_info['fitness_set']
         F_init = solution_info['fitness_init']
@@ -327,11 +344,14 @@ class ObjectivePanel(FEWidget):
                     # Pen is outline, brush is fill.  At least that's the simple view.
                     scatter.addPoints(F[:, i], F[:, j], brush=self.colors['def'][0], pen=self.colors['def'][1],
                                       symbol='o')
-                    scatter.addPoints(np.array([F_init[i]]), np.array([F_init[j]]), brush=self.colors['def'][0],
-                                      pen=self.colors['def'][1])
                     scatter.sigClicked.connect(self.solution_clicked)
-
                     p.addItem(scatter)
+
+                    scatter1 = pg.ScatterPlotItem(hoverable=True)
+                    scatter1.addPoints(np.array([F_init[i]]), np.array([F_init[j]]), brush=self.colors['init'][0],
+                                       pen=self.colors['init'][1], symbol='star')
+                    p.addItem(scatter1)
+
                     p.showGrid(x=True, y=True)
                     plot_idx += 1
                     last = scatter
@@ -339,8 +359,13 @@ class ObjectivePanel(FEWidget):
         if last is not None:
             last.sigClicked.emit(last, last.points(), None)
 
+    # noinspection PyUnusedLocal
     @Slot()
     def solution_clicked(self, plot, points, ev):
+        """Update the application for the selected solution.
+
+        Note: Not all arguments are used, but the signature needs to match a 3rd party signal.
+        """
 
         # If multiple points were clicked (e.g., zoomed out overlap), just take the first one.
         if len(points) > 0:
@@ -349,8 +374,10 @@ class ObjectivePanel(FEWidget):
 
             # This returns a list of PlotItems
             for pi in self.g_layout.ci.items:
-                for scatter in pi.listDataItems():
-                    self.change_selected_point(point.index(), scatter)
+                # The first scatter plot is the one will all candidate solutions.  The second plot should have only the
+                # initial point
+                scatter = pi.listDataItems()[0]
+                self.change_selected_point(point.index(), scatter)
 
             # Update the selected solution index and notify other widgets
             self.selected_solution = point.index()
@@ -386,7 +413,8 @@ class RunWidget(FEWidget):
 
     def __init__(self):
         super().__init__()
-        self.layout = QVBoxLayout()
+        self.iters_per_run = 50
+        self.layout = QGridLayout()
         self.run_btn = QPushButton("Run")
         self.run_btn.clicked.connect(self.run_optimization)
         self.status_label = QLabel()
@@ -397,19 +425,77 @@ class RunWidget(FEWidget):
 
         self.pv_button = QPushButton()
         self.pv_button.setText("Show PVs")
+        self.pv_button.setEnabled(False)
         self.pv_button.clicked.connect(self.show_caput_file)
 
-        self.layout.addWidget(self.run_btn)
-        self.layout.addWidget(self.plot_button)
-        self.layout.addWidget(self.pv_button)
-        self.layout.addWidget(self.status_label)
+        self.optimizer_menu = QComboBox()
+        self.optimizer_menu.addItems(['nsga2', 'greedy'])
+
+        self.iters_input = QSpinBox()
+        self.iters_input.setMinimum(1)
+        self.iters_input.setMaximum(1_000_000)
+        self.iters_input.setSingleStep(1)
+        self.iters_input.setValue(self.iters_per_run)
+        self.iters_input.valueChanged.connect(self.update_iterations)
+
+        self.save_button = QPushButton("Save")
+        self.save_button.clicked.connect(self.save_solutions)
+        self.disable_save()
+
+        optimizer_label = QLabel("Optimizer")
+        optimizer_label.setAlignment(Qt.AlignRight)
+        iter_label = QLabel("Iterations")
+        iter_label.setAlignment(Qt.AlignRight)
+
+        self.layout.setContentsMargins(1, 1, 1, 1)
+        self.layout.addWidget(optimizer_label, 0, 0)
+        self.layout.addWidget(self.optimizer_menu, 0, 1)
+        self.layout.addWidget(iter_label, 1, 0)
+        self.layout.addWidget(self.iters_input, 1, 1)
+        self.layout.addWidget(HLine(), 2, 0, 1, 2)
+        self.layout.addWidget(self.run_btn, 3, 0)
+        self.layout.addWidget(self.plot_button, 3, 1)
+        self.layout.addWidget(self.save_button, 4, 0)
+        self.layout.addWidget(self.pv_button, 4, 1)
 
         self.setLayout(self.layout)
-        self.n_iters = 50
+        self.n_iters = 750
         self.total_iterations = 0
 
         # Keep a reference to the sometimes show characterization plot window so that it can persis
         self.plot_window = None
+
+        self.runDone.connect(self.enable_save)
+
+    @Slot()
+    def update_iterations(self, val):
+        self.iters_per_run = val
+
+    @Slot()
+    def disable_save(self):
+        """Make it so the widget cannot save the solutions.  Disables the button."""
+        self.save_button.setEnabled(False)
+
+    @Slot()
+    def enable_save(self):
+        """Make it so the widget can save the solutions.  Enables the button."""
+        self.save_button.setEnabled(True)
+
+    @Slot()
+    def save_solutions(self):
+        try:
+            file_name, selected_filter = QFileDialog.getSaveFileName(self, caption="Save Solution Information",
+                                                                     dir=State().get_save_dir(),
+                                                                     filter="PKL Files (*.pkl)")
+            if file_name is None or (len(file_name) == 0):
+                return
+
+            with open(file_name, 'wb') as f:
+                content = {"solution_info": State().get_solution_info(),
+                           "config": State().output_config()}
+                pickle.dump(content, f)
+        except Exception as e:
+            self.send_notification(f"Error opening save file: {e}")
 
     @Slot()
     def reset_iterations(self):
@@ -418,25 +504,28 @@ class RunWidget(FEWidget):
     @Slot()
     def run_finished(self):
         self.run_btn.setEnabled(True)
+        self.plot_button.setEnabled(True)
 
     @Slot()
-    def run_result(self, obj: object):
-        self.total_iterations += self.n_iters
-        self.send_notification(f"Optimization completed to iteration {self.total_iterations} without error")
+    def run_result(self):
+        count = State().get_algorithm_iteration_count()
+        self.send_notification(f"Optimization completed to iteration {count} without error")
+        self.pv_button.setEnabled(True)
         self.runDone.emit()
-
-        info = State().get_solution_info()
 
     @Slot()
     def run_error(self, err_obj):
         self.send_notification(f"Optimization failed. {err_obj[0]}: {err_obj[1]}\n{err_obj[2]}")
 
     @Slot()
-    def run_optimization(self, *args, **kwargs):
-        self.send_notification(f"Running optimization for {self.n_iters} iterations.")
+    def run_optimization(self):
+        optimizer = self.optimizer_menu.currentText()
+        self.send_notification(f"Running {optimizer} optimization.")
         self.run_btn.setEnabled(False)
+        self.plot_button.setEnabled(False)
+        self.pv_button.setEnabled(False)
 
-        worker = Worker(lambda: State().run_nsga2(n_iters=self.n_iters))
+        worker = Worker(lambda: State().run_optimizer(name=optimizer, n_iters=self.iters_per_run))
         worker.signals.finished.connect(self.run_finished)
         worker.signals.error.connect(self.run_error)
         worker.signals.result.connect(self.run_result)
@@ -447,14 +536,17 @@ class RunWidget(FEWidget):
     def show_characterization_plot(self):
         if State().is_fe_problem_ready():
             try:
+                self.plot_window = PlotWindow("Characterization Plots")
+                self.plot_window.resize(1600, 900)
+                self.plot_window.show()
+                # This call takes awhile since it's creating ~400 subplots.  Could be a thread, but I don't think it's
+                # worth the trouble at this point.
                 fig_n, fig_g = State().get_characterization_plots()
+                self.plot_window.add_plots(figs={'neutron': fig_n, 'gamma': fig_g})
             except Exception as ex:
                 self.send_notification(f"Error getting characterization plots: {ex}")
         else:
             self.send_notification(f"Error getting characterization plots. FEProblem not initialized.")
-
-        self.plot_window = PlotWindow("Characterization Plots", figs={'neutron': fig_n, 'gamma': fig_g})
-        self.plot_window.show()
 
     @Slot()
     def show_caput_file(self):
@@ -473,7 +565,7 @@ class RunWidget(FEWidget):
                     text += f"caput {convert_ced_to_epics_name(cavity[i])}GSET {solution[i]}\n"
 
                 text += "\n\n## Predicted Radiation Levels ##\n"
-                for i in range(len(ndx)):
+                for i in range(len(prediction)):
                     text += f"{ndx[i]} {prediction[i]}\n"
 
                 dlg = QDialog(self)
@@ -492,6 +584,7 @@ class RunWidget(FEWidget):
 
             except Exception as ex:
                 self.send_notification(f"Error retrieving solution info: {ex}")
+                traceback.print_exc()
 
 
 class InputWidget(FEWidget):
@@ -547,6 +640,7 @@ class InputWidget(FEWidget):
         self.button_panel.setLayout(self.button_layout)
 
         # Set up the layout
+        self.input_layout.setContentsMargins(1, 1, 1, 1)
         self.input_layout.addWidget(QLabel("Linac"), 0, 0)
         self.input_layout.addWidget(self.linac_selector, 0, 1)
         self.input_layout.addWidget(QLabel("Config Date"), 1, 0)
@@ -557,7 +651,8 @@ class InputWidget(FEWidget):
         self.input_layout.addWidget(self.upper_selector, 0, 3)
         self.input_layout.addWidget(QLabel("Gradient Delta Lower Bound"), 1, 2)
         self.input_layout.addWidget(self.lower_selector, 1, 3)
-        self.input_layout.addWidget(self.button_panel, 3, 0, 1, 4)
+        self.input_layout.addWidget(HLine(), 3, 0, 1, 4)
+        self.input_layout.addWidget(self.button_panel, 4, 0, 1, 4)
         self.setLayout(self.input_layout)
 
         # Load the current values of the selector widgets into the model
@@ -569,7 +664,7 @@ class InputWidget(FEWidget):
         self.send_notification(f"Error processing inputs.  {exectype}: {value}\n{format_exc}")
         self.apply_button.setEnabled(True)
 
-    def update_fe_problem(self, result):
+    def update_fe_problem(self):
         """Update the application's FEProblem object based on the new inputs"""
         self.send_notification("Updating FEProblem definition")
         worker = Worker(State().initialize_fe_problem)
@@ -585,7 +680,7 @@ class InputWidget(FEWidget):
         self.finish.emit()
 
     @Slot()
-    def params_updated(self, *args, **kwargs):
+    def params_updated(self):
         """Slot for when any widget updates a parameter value.
 
         This is lower performance, but simplifies the code.
@@ -599,7 +694,7 @@ class InputWidget(FEWidget):
                                          gset_lbound=self.lower_selector.value(),
                                          gset_ubound=self.upper_selector.value(),
                                          config_datetime=self.date_selector.dateTime().toPython())
-        except:
+        except Exception:
             self.send_notification("Error processing input fields")
             self.apply_button.setEnabled(True)
         else:
@@ -628,28 +723,25 @@ class InputWidget(FEWidget):
 
     @Slot()
     def load_config(self):
-        dialog = QFileDialog(self)
-        dialog.setDirectory(State().get_config_dir())
-        # dialog.setFileMode(QFileDialog.FileMode.AnyFile)
-        if dialog.exec():
-            file_names = dialog.selectedFiles()
-            State().initialize_fe_problem(file_names[0])
-            self.send_notification(f"Reinitialized FE Problem using {file_names[0]}")
+        file_name, selected_filter = QFileDialog.getOpenFileName(self, caption="Choose a config file",
+                                                                 dir=State().get_config_dir(),
+                                                                 filter="JSON Files (*.json)")
+        if file_name is None or (len(file_name) == 0):
+            return
+        else:
+            State().initialize_fe_problem(file_name)
+            self.send_notification(f"Reinitialized FE Problem using {file_name}")
             self.finish.emit()
 
     @Slot()
     def save_config(self):
-        dialog = QFileDialog(self)
-        dialog.setDirectory(State().get_config_dir())
-        dialog.setFileMode(QFileDialog.FileMode.AnyFile)
-
-        # dialog.saveFileContent(State().output_config(), fileNameHint="custom.cfg")
-        file_name, modes = dialog.getSaveFileName()
+        file_name, selected_filter = QFileDialog.getSaveFileName(self, caption="Save Problem Configuration",
+                                                                 dir=State().get_config_dir(),
+                                                                 filter="JSON Files (*.json)")
         if file_name is None or (len(file_name) == 0):
             return
 
         file = QSaveFile(file_name, self)
-
         if file.open(QIODevice.WriteOnly | QIODevice.Text):
             out = QTextStream(file)
             out << State().output_config()
@@ -664,12 +756,13 @@ class PlotWindow(QTabWidget):
     This will display one matplotlib Figure per tab.  The keys of figs will be tab names.
     """
 
-    def __init__(self, title: str, figs: Dict[str, Figure]):
+    def __init__(self, title: str):
         super().__init__()
         self.setWindowTitle(title)
 
         matplotlib.use("Qt5Agg")
 
+    def add_plots(self, figs: Dict[str, Figure]):
         for fig in figs.keys():
             self.addTab(FigureCanvasQTAgg(figs[fig]), fig)
 
@@ -722,7 +815,7 @@ class Worker(QRunnable):
         try:
             # Run the task
             result = self.fn(*self.args, **self.kwargs)
-        except:
+        except Exception:
             # Fail - print exceptions to the console and return exc info over signal
             traceback.print_exc()
             exctype, value = sys.exc_info()[:2]
@@ -733,3 +826,11 @@ class Worker(QRunnable):
         finally:
             # Finished - Let everyone know the job is all done either way.
             self.signals.finished.emit()
+
+
+class HLine(QFrame):
+    """Define a horizontal line widget."""
+    def __init__(self):
+        super().__init__()
+        self.setFrameShape(QFrame.HLine)
+        self.setFrameShadow(QFrame.Sunken)

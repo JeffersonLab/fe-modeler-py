@@ -1,5 +1,7 @@
 import math
 from typing import Optional, List, Any, Dict, Tuple
+import os
+import json
 
 import matplotlib
 import matplotlib.pyplot as plt
@@ -8,12 +10,13 @@ import numpy as np
 import onnxruntime as rt
 from matplotlib.figure import Figure
 from pymoo.core.problem import ElementwiseProblem
+import tensorflow as tf
 
 import util
 from cavity import Cavity
 import app_model
 
-matplotlib.use("Qt5Agg")
+matplotlib.use("QtAgg")
 
 
 class FEModel:
@@ -45,13 +48,25 @@ class FEModel:
         # Load up the ONNX model file for use by application
         self.session = rt.InferenceSession(self.model_file)
 
-    def predict(self, x: np.ndarray) -> np.ndarray:
+    def predict(self, x: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
         if self.session is None:
             raise RuntimeError("Must first load model")
 
         inputs = {self.session.get_inputs()[0].name: [x.astype(np.float32)]}
-        result = self.session.run(None, inputs)[0]
-        return result
+
+        prediction = self.session.run(None, inputs)[0]
+        # Don't let radiation predictions be negative
+        prediction = np.where(prediction < 0, 0, prediction)
+
+        # Fake some UQ output since this model doesn't do that.
+        n_idx = [i for i in range(len(self.output_names)) if self.output_names[i].endswith("_nDsRt")]
+        g_idx = [i for i in range(len(self.output_names)) if self.output_names[i].endswith("_gDsRt")]
+        nuq = 1 / (0.001 + np.sqrt(np.fabs(prediction[0, n_idx])))
+        guq = 1 / (0.001 + np.sqrt(np.fabs(prediction[0, g_idx])))
+
+        nuq = nuq.reshape(-1)
+        guq = guq.reshape(-1)
+        return prediction, np.concatenate([nuq, guq]).reshape(1, -1)
 
     def characterization_plot(self, gsets_init: np.ndarray) -> Tuple[Figure, Figure]:
         """Generate a matrix of plots where each plot is for the response to a single cavity.
@@ -69,22 +84,20 @@ class FEModel:
         g_idx = []
         g_labels = []
         for idx, label in enumerate(radiation_labels):
-            if "_nDsRt" in label:
+            if label.endswith("_nDsRt"):
                 n_labels.append(label)
                 n_idx.append(idx)
 
-            if "_gDsRt" in label:
+            if label.endswith("_gDsRt"):
                 g_labels.append(label)
                 g_idx.append(idx)
 
         # noinspection PyTypeChecker
-        fig_n, axs_n = plt.subplots(nrows=math.ceil(len(gsets_init)/8), ncols=8, figsize=(30, 20), sharey=True)
-        fig_g, axs_g = plt.subplots(nrows=math.ceil(len(gsets_init)/8), ncols=8, figsize=(30, 20), sharey=True)
+        fig_n, axs_n = plt.subplots(nrows=math.ceil(len(gsets_init)/16), ncols=16, figsize=(40, 60), sharey=True)
+        fig_g, axs_g = plt.subplots(nrows=math.ceil(len(gsets_init)/16), ncols=16, figsize=(40, 60), sharey=True)
 
-        # Scan from one up to three down, the zeros are to make the starting point clear.
-        # steps = np.concatenate([np.zeros(10), np.linspace(0, 1, 101), np.linspace(1, -4, 501), np.zeros(10)])
-        steps = np.linspace(1, -4, 101)
-
+        # This defines the offsets from the cavities starting gradient that will be explored
+        steps = np.linspace(1, -3, 7)
         for i in range(len(gsets_init)):
             gradients = []
             n_rates = []
@@ -94,7 +107,7 @@ class FEModel:
             for step in steps:
                 gsets[i] = gsets_init[i] + step
 
-                out = self.predict(gsets)
+                out, uq = self.predict(gsets)
                 gradients.append(gsets.copy())
                 n_rates.append(out[0, n_idx])
                 g_rates.append(out[0, g_idx])
@@ -107,7 +120,7 @@ class FEModel:
 
             x = gradient_df.iloc[:, i]
 
-            ax = axs_n[int(i / 8), i % 8]
+            ax = axs_n[int(i / 16), i % 16]
             for col in n_df.columns:
                 if i == len(gsets) - 1:
                     ax.plot(x, n_df[col], label=col)
@@ -116,7 +129,7 @@ class FEModel:
             ax.set_title(gradient_df.columns[i])
             ax.grid(True)
 
-            ax = axs_g[int(i / 8), i % 8]
+            ax = axs_g[int(i / 16), i % 16]
             for col in g_df.columns:
                 if i == len(gsets) - 1:
                     ax.plot(x, g_df[col], label=col)
@@ -146,22 +159,119 @@ class FEModel:
         self.load_model(self.model_name, self.model_dir)
 
 
+class QuantileLoss(tf.keras.losses.Loss):
+    def __init__(self, quantile=0.5):
+        super().__init__()
+        self.quantile = quantile
+
+    def __call__(self, y_true, y_pred, sample_weight=None):
+        err = y_true - y_pred
+        return tf.maximum(self.quantile * err, (self.quantile - 1) * err)
+
+
+class TriModelUQ(FEModel):
+    """This is a model that uses three underlying models to provide a prediction array and two arrays representing UQ.
+
+    The distance between the two UQ arrays is interpreted as a variance on the range of outputs for uncertainty
+    quantification.
+    """
+    # This model was trained using input data that was MinMax Scaled on [0, MAX_GRADIENT].
+
+    def __init__(self, model_name: str, model_dir: str, max_gradient: float = 25.0) -> None:
+
+        self.max_gradient = max_gradient
+        self.config = None
+        self.scalers = None
+
+        # self.model and self.session handled in the FEModel parent class
+        self.qr1_file = None
+        self.qr1_model = None
+        self.qr1_session = None
+        self.qr3_file = None
+        self.qr3_model = None
+        self.qr3_session = None
+
+        super().__init__(model_name, model_dir)
+
+    def load_model(self, model_name: str, model_dir: str) -> None:
+        self.model_dir = f"{model_dir}/{model_name}"
+        self.model_name = model_name
+        self.model_file = f"{self.model_dir}/pred_model.onnx"
+        self.qr1_file = f"{self.model_dir}/qr1_model.onnx"
+        self.qr3_file = f"{self.model_dir}/qr3_model.onnx"
+
+        # Read in descriptive info about model
+        with open(f"{self.model_dir}/input_names.txt") as f:
+            self.input_names = [name.strip() for name in f.readlines()]
+            app_model.modeled_cavities = self.input_names
+        with open(f"{self.model_dir}/output_names.txt") as f:
+            self.output_names = [name.strip() for name in f.readlines()]
+            app_model.modeled_detectors = self.output_names
+        with open(f"{self.model_dir}/README.txt") as f:
+            self.description = "".join(f.readlines())
+
+        with open(os.path.join(self.model_dir, 'config.json'), "r") as config_file:
+            self.config = json.load(config_file)
+
+        self.scalers = self.config['scalers']
+
+        # Load up the ONNX model files for use by application
+        self.session = rt.InferenceSession(self.model_file)
+        self.qr1_session = rt.InferenceSession(self.qr1_file)
+        self.qr3_session = rt.InferenceSession(self.qr3_file)
+
+    def predict(self, data: np.ndarray):
+        data_dict = {'x': data, 'y': np.array(np.zeros(1))}
+        data = self.scale_data(data_dict)['x'].reshape(1, -1)
+
+        predictions = self.session.run([self.session.get_outputs()[0].name], {"XScaled": data})[0]
+
+        first_quantiles = self.qr1_session.run([self.qr1_session.get_outputs()[0].name], {"XScaled": data})[0]
+        third_quantiles = self.qr3_session.run([self.qr3_session.get_outputs()[0].name], {"XScaled": data})[0]
+
+        predictions = self.inverse_scale_predictions(predictions)
+        first_quantiles = self.inverse_scale_predictions(first_quantiles)
+        third_quantiles = self.inverse_scale_predictions(third_quantiles)
+
+        uq = np.abs(predictions - first_quantiles)
+        uq += np.abs(third_quantiles - predictions)
+        uq /= 2
+
+        predictions = np.where(predictions < 0, 0, predictions)
+
+        return predictions, uq
+
+    def scale_data(self, data):
+        x = data['x'] / self.max_gradient
+        y = (data['y'] - self.scalers['y'][0]) / (self.scalers['y'][1] - self.scalers['y'][0])
+        return {'x': x, 'y': y}
+
+    def inverse_scale_predictions(self, predictions):
+        y = predictions * (self.scalers['y'][1] - self.scalers['y'][0]) + self.scalers['y'][0]
+        return y
+
+
+
 class FEProblem(ElementwiseProblem):
     def __init__(self, model_name: str, cavities: Dict[str, Cavity],
-                 obj_names: Tuple[str] = ('Total N. (rem/h)', 'Total G. (rem/h)', 'Gradient Loss (MV/m)',
+                 obj_names: Tuple[str] = ('Total N. (rem/h)', 'Total G. (rem/h)', 'Energy Loss (MeV)',
                                           'Avg. Neutron IQR', 'Avg. Gamma IQR'),
                  n_obj: int = 5, n_ieq_constr: int = 2,
-                 max_gradient_gain: float = 0.5, max_gradient_loss: float = 0.5):
+                 max_energy_gain: float = 0.5, max_energy_loss: float = 0.5):
 
         if len(obj_names) != n_obj:
             raise ValueError("Number of objectives does not match number of objective names")
 
-        self.model = FEModel(model_name=model_name, model_dir=util.MODEL_DIR)
+        # It's helpful to keep all the cavities information around.  Not just the ones currently being optimized.
+        self.all_cavities = cavities
+
+        # self.model = FEModel(model_name=model_name, model_dir=util.MODEL_DIR)
+        self.model = TriModelUQ(model_name=model_name, model_dir=util.MODEL_DIR)
         self.cavity_config = self.process_cavities(cavities, self.model.input_names)
         self.optimization_set = self.cavity_config['opt_cavities']
         self.x_init = self.cavity_config['gset_init']
-        self.max_gradient_gain = max_gradient_gain
-        self.max_gradient_loss = max_gradient_loss
+        self.max_energy_gain = max_energy_gain
+        self.max_energy_loss = max_energy_loss
         self.obj_names = obj_names
         locked_values = self.cavity_config['locked_values']
         locked_index = self.cavity_config['locked_index']
@@ -213,12 +323,37 @@ class FEProblem(ElementwiseProblem):
 
         # Save the initial input
         self.x_init_all = self._included_locked(self.x_init)
+        self.energy_init = self.calculate_energy(self.x_init_all, True)
 
         # Calculate the initial expected radiation after the problem has been initialized
-        out = {}
-        self._evaluate(self.x_init, out=out)
+        out = self.evaluate_solution(self.x_init)
         self.fitness_init = out['F']
-        self.output_init = self.model.predict(self.x_init_all)[0]
+        pred, uq = self.model.predict(self.x_init_all)
+        self.output_init = pred[0]
+        self.output_init_uq = uq[0]
+
+
+    def calculate_energy(self, x: np.ndarray, all_x: bool = False) -> float:
+        """Calculate the energy for all the cavities included in the underlying model.
+
+        Args:
+            x: The cavity gradients
+            all_x: True if all the modeled cavities are present, not just the unlocked ones, False otherwise.
+        """
+
+        if all_x:
+            x_all = x
+        else:
+            x_all = self.get_full_x(x)
+
+        if len(x_all) != len(self.cavity_config['all_input_names']):
+            raise ValueError("Can't calculate energy unless same number of gradients and cavities")
+
+        total_energy = 0.0
+        for idx, name in enumerate(self.cavity_config['all_input_names']):
+            total_energy += self.all_cavities[name].calculate_energy(x_all[idx])
+
+        return total_energy
 
     def _included_locked(self, x: np.ndarray) -> np.ndarray:
         """Make a copy that includes the locked values inserted as needed"""
@@ -234,24 +369,52 @@ class FEProblem(ElementwiseProblem):
         else:
             return self._included_locked(x)
 
-    def _evaluate(self, x, out, *args, **kwargs):
-        x_all = self._included_locked(x)
-        rad = self.model.predict(x_all)
-        n_rad = rad[0, 0:6]
-        g_rad = rad[0, 6:12]
+    def evaluate_solution(self, x: np.ndarray, *args, **kwargs) -> Dict[str, List[float]]:
+        """Public method to evaluate a solution along constraints and objectives.
 
-        gradient_delta = np.sum(x_all - self.x_init_all)
+        Args:
+            x: An array containing the unlocked values of a solution.  Will be combined with the locked by this method.
+        """
+
+        out = {}
+        self._evaluate(x, out)
+        return out
+
+    def _evaluate(self, x, out, *args, **kwargs):
+        """Protected method to evaluate a solution along constraints and objectives required by pymoo interface.
+
+        Args:
+            x: An array containing the unlocked values of a solution.  Will be combined with the locked by this method.
+            out: A dictionary used to track the results of the evaluation, typically managed by the pymoo interface.
+        """
+
+        x_all = self._included_locked(x)
+        rad, uq = self.model.predict(x_all)
+
+        names = self.model.output_names
+
+        n_idx = [i for i in range(len(names)) if names[i].endswith("_nDsRt")]
+        g_idx = [i for i in range(len(names)) if names[i].endswith("_gDsRt")]
+        n_rad = rad[0, n_idx]
+        g_rad = rad[0, g_idx]
+
+        energy_delta = self.energy_init - self.calculate_energy(x_all, all_x=True)
         # Objectives
         f0 = np.sum(n_rad)  # Total neutron dose
         f1 = np.sum(g_rad)  # Total gamma dose
-        f2 = -gradient_delta  # Total gradient change, negative so we minimize the loss of gradient
-        # Neutron IQR.  Assume the uncertainty is bigger for better solutions until model can tell me UQ
-        f3 = 1 / (0.001 + np.sqrt(np.fabs(f0)))
-        # Gamma IQR.  Assume the uncertainty is bigger for better solutions until model can tell me UQ
-        f4 = 1 / (0.001 + np.sqrt(np.fabs(f1)))
+        f2 = -energy_delta  # Total energy gain change, negative to minimize the loss of energy gain
 
-        c0 = -self.max_gradient_loss - gradient_delta  # <=0  Don't drop total energy gain by more than max loss
-        c1 = gradient_delta - self.max_gradient_gain  # <=0  Don't raise total energy gain by more than max gain.
+        if uq is None:
+            # If the model does not supply UQ information, then set the UQ at zero
+            f3 = 0
+            f4 = 0
+        else:
+            # We have actual UQ.  Assume bigger means more uncertain
+            f3 = np.mean(uq[0, n_idx])
+            f4 = np.mean(uq[0, g_idx])
+
+        c0 = -self.max_energy_loss - energy_delta  # <=0  Don't drop total energy gain by more than max loss
+        c1 = energy_delta - self.max_energy_gain  # <=0  Don't raise total energy gain by more than max gain.
 
         out['G'] = [c0, c1]
         out['F'] = [f0, f1, f2, f3, f4]
@@ -288,15 +451,18 @@ class FEProblem(ElementwiseProblem):
         gset_init = []
         lbounds = []
         ubounds = []
+        all_names = []
+        optimized_input_names = []
 
         # Important that we keep the same order for everything as the model expects for inputs.
         for name in model_inputs:
-
+            all_names.append(name)
             # Track which cavities are locked
             if optimization_set[name].locked:
                 locked_indices.append(i)
                 locked_values.append(optimization_set[name].gset)
             else:
+                optimized_input_names.append(name)
                 gset_init.append(optimization_set[name].gset)
                 lbounds.append(optimization_set[name].lower)
                 ubounds.append(optimization_set[name].upper)
@@ -312,5 +478,7 @@ class FEProblem(ElementwiseProblem):
 
         out['lbounds'] = np.array(lbounds)
         out['ubounds'] = np.array(ubounds)
+        out['all_input_names'] = all_names
+        out['optimized_input_names'] = optimized_input_names
 
         return out
