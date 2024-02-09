@@ -344,11 +344,14 @@ class ObjectivePanel(FEWidget):
                     # Pen is outline, brush is fill.  At least that's the simple view.
                     scatter.addPoints(F[:, i], F[:, j], brush=self.colors['def'][0], pen=self.colors['def'][1],
                                       symbol='o')
-                    scatter.addPoints(np.array([F_init[i]]), np.array([F_init[j]]), brush=self.colors['def'][0],
-                                      pen=self.colors['def'][1])
                     scatter.sigClicked.connect(self.solution_clicked)
-
                     p.addItem(scatter)
+
+                    scatter1 = pg.ScatterPlotItem(hoverable=True)
+                    scatter1.addPoints(np.array([F_init[i]]), np.array([F_init[j]]), brush=self.colors['init'][0],
+                                       pen=self.colors['init'][1], symbol='star')
+                    p.addItem(scatter1)
+
                     p.showGrid(x=True, y=True)
                     plot_idx += 1
                     last = scatter
@@ -371,8 +374,10 @@ class ObjectivePanel(FEWidget):
 
             # This returns a list of PlotItems
             for pi in self.g_layout.ci.items:
-                for scatter in pi.listDataItems():
-                    self.change_selected_point(point.index(), scatter)
+                # The first scatter plot is the one will all candidate solutions.  The second plot should have only the
+                # initial point
+                scatter = pi.listDataItems()[0]
+                self.change_selected_point(point.index(), scatter)
 
             # Update the selected solution index and notify other widgets
             self.selected_solution = point.index()
