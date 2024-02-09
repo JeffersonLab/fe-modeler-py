@@ -138,7 +138,7 @@ def run_greedy(problem, step_down: float, step_up: float, num_steps: int,
     # Try to walk cavities up and recover lost energy
     energy_delta = problem.calculate_energy(x_opt) - init_energy
     j = 0
-    while energy_delta < -0.1:
+    while energy_delta < -0.05:
         best = None
         best_out = None
         for i in range(len(x_opt)):
