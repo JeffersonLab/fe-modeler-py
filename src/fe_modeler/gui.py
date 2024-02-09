@@ -299,7 +299,6 @@ class ObjectivePanel(FEWidget):
     def __init__(self):
 
         super().__init__()
-        # self.delta_panel = delta_panel
         self.obj_layout = QHBoxLayout()
         self.obj_layout.setContentsMargins(4, 2, 4, 2)
         label = QLabel("Obj.\nFunc.")
@@ -410,7 +409,7 @@ class RunWidget(FEWidget):
     def __init__(self):
         super().__init__()
         self.iters_per_run = 50
-        self.layout = QVBoxLayout()
+        self.layout = QGridLayout()
         self.run_btn = QPushButton("Run")
         self.run_btn.clicked.connect(self.run_optimization)
         self.status_label = QLabel()
@@ -438,12 +437,21 @@ class RunWidget(FEWidget):
         self.save_button.clicked.connect(self.save_solutions)
         self.disable_save()
 
-        self.layout.addWidget(self.run_btn)
-        self.layout.addWidget(self.plot_button)
-        self.layout.addWidget(self.pv_button)
-        self.layout.addWidget(self.optimizer_menu)
-        self.layout.addWidget(self.save_button)
-        self.layout.addWidget(self.iters_input)
+        optimizer_label = QLabel("Optimizer")
+        optimizer_label.setAlignment(Qt.AlignRight)
+        iter_label = QLabel("Iterations")
+        iter_label.setAlignment(Qt.AlignRight)
+
+        self.layout.setContentsMargins(1, 1, 1, 1)
+        self.layout.addWidget(optimizer_label, 0, 0)
+        self.layout.addWidget(self.optimizer_menu, 0, 1)
+        self.layout.addWidget(iter_label, 1, 0)
+        self.layout.addWidget(self.iters_input, 1, 1)
+        self.layout.addWidget(HLine(), 2, 0, 1, 2)
+        self.layout.addWidget(self.run_btn, 3, 0)
+        self.layout.addWidget(self.plot_button, 3, 1)
+        self.layout.addWidget(self.save_button, 4, 0)
+        self.layout.addWidget(self.pv_button, 4, 1)
 
         self.setLayout(self.layout)
         self.n_iters = 750
@@ -627,6 +635,7 @@ class InputWidget(FEWidget):
         self.button_panel.setLayout(self.button_layout)
 
         # Set up the layout
+        self.input_layout.setContentsMargins(1, 1, 1, 1)
         self.input_layout.addWidget(QLabel("Linac"), 0, 0)
         self.input_layout.addWidget(self.linac_selector, 0, 1)
         self.input_layout.addWidget(QLabel("Config Date"), 1, 0)
@@ -637,7 +646,8 @@ class InputWidget(FEWidget):
         self.input_layout.addWidget(self.upper_selector, 0, 3)
         self.input_layout.addWidget(QLabel("Gradient Delta Lower Bound"), 1, 2)
         self.input_layout.addWidget(self.lower_selector, 1, 3)
-        self.input_layout.addWidget(self.button_panel, 3, 0, 1, 4)
+        self.input_layout.addWidget(HLine(), 3, 0, 1, 4)
+        self.input_layout.addWidget(self.button_panel, 4, 0, 1, 4)
         self.setLayout(self.input_layout)
 
         # Load the current values of the selector widgets into the model
@@ -811,3 +821,11 @@ class Worker(QRunnable):
         finally:
             # Finished - Let everyone know the job is all done either way.
             self.signals.finished.emit()
+
+
+class HLine(QFrame):
+    """Define a horizontal line widget."""
+    def __init__(self):
+        super().__init__()
+        self.setFrameShape(QFrame.HLine)
+        self.setFrameShadow(QFrame.Sunken)
