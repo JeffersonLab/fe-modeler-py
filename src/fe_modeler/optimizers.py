@@ -98,6 +98,7 @@ def run_greedy(problem, step_down: float, step_up: float, num_steps: int,
     # Try walking cavities down.  At each round (of num_steps) check for the cavity that gives the best reward and turn
     # it down.
     for j in range(num_steps):
+        print(j)
         n_iter += 1
         best = None
         best_out = None
@@ -125,10 +126,14 @@ def run_greedy(problem, step_down: float, step_up: float, num_steps: int,
                 best = x
                 best_out = out
 
-        x_opt = best
-        out_opt = best_out
-        X = np.append(X, x_opt.reshape(1, -1), axis=0)
-        F = np.append(F, out_opt['F'].reshape(1, -1), axis=0)
+        # At some point we will have turned everything down as far as it can go.  No point in continuing.
+        if best is not None:
+            x_opt = best
+            out_opt = best_out
+            X = np.append(X, x_opt.reshape(1, -1), axis=0)
+            F = np.append(F, out_opt['F'].reshape(1, -1), axis=0)
+        else:
+            break
 
     # Try to walk cavities up and recover lost energy
     energy_delta = problem.calculate_energy(x_opt) - init_energy
