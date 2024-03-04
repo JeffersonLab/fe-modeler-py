@@ -44,7 +44,8 @@ def generate_detectors(date: datetime, linac_name: str = "NL", deployment: str =
         raise ValueError(f"Unsupported linac {linac_name}")
 
     c = CED()
-    elements = c.query_inventory(types=["NeutronDetector"], name_ng=[f"INX{linac}L*"])
+    elements = c.query_inventory(types=["NeutronDetector"], name_ng=[f"INX{linac}L*"], ced='history',
+                                 wrkspc=f"{date.strftime('%Y-%m-%d %H:%M:%S')}")
 
     pvlist = []
     for elem in elements:

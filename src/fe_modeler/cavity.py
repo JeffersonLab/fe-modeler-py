@@ -222,7 +222,8 @@ def generate_cavities(date: datetime, linac_name: str = "NL", deployment: str = 
         raise RuntimeError(f"Found PVs with missing values in {deployment} deployment.  {df.columns[df.isna().any()]}")
 
     c = CED()
-    elements = c.query_inventory(types=["CryoCavity"], name_ng=[f"{linac}L*"])
+    elements = c.query_inventory(types=["CryoCavity"], name_ng=[f"{linac}L*"], ced='history',
+                                 wrkspc=f"{date.strftime('%Y-%m-%d %H:%M:%S')}")
 
     out = {}
     for elem in elements:
