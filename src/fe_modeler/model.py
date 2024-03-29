@@ -332,13 +332,13 @@ class FEProblem(ElementwiseProblem):
         self.output_init = pred[0]
         self.output_init_uq = uq[0]
 
-
-    def calculate_energy(self, x: np.ndarray, all_x: bool = False) -> float:
+    def calculate_energy(self, x: np.ndarray, all_x: bool = False, skip_locked: bool = False) -> float:
         """Calculate the energy for all the cavities included in the underlying model.
 
         Args:
             x: The cavity gradients
             all_x: True if all the modeled cavities are present, not just the unlocked ones, False otherwise.
+            skip_locked: Whether to skip the cavities that are locked
         """
 
         if all_x:
@@ -351,7 +351,9 @@ class FEProblem(ElementwiseProblem):
 
         total_energy = 0.0
         for idx, name in enumerate(self.cavity_config['all_input_names']):
-            total_energy += self.all_cavities[name].calculate_energy(x_all[idx])
+            if skip_locked and self.all_cavities[name].locked:
+                continue
+            total_energy += self.all_cavities[name].calculate_energy(float(x_all[idx]))
 
         return total_energy
 

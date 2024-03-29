@@ -10,7 +10,7 @@ from matplotlib.figure import Figure
 from cavity import generate_cavities, Cavity, CavityEncoder, make_cavity_from_config
 from detector import generate_detectors, Detector, DetectorEncoder, make_detector_from_config
 import model
-from optimizers import get_nsga2, run_nsga2_iterations, run_greedy
+from optimizers import get_nsga2, run_nsga2_iterations, run_greedy, ScaledRepair
 
 
 class State:
@@ -219,6 +219,14 @@ class State:
             self.instance.candidate_outputs = np.concatenate(outputs, axis=0)
             self.instance.candidate_uq = np.concatenate(uq, axis=0)
 
+    @staticmethod
+    def __generate_population_from_greedy(problem: "FEProblem", pop_size: int) -> np.ndarray:
+        """Generate a population of solutions that is roughly of a requested size from the greedy optimizer."""
+        num_steps = int(np.ceil(pop_size / 6))
+        X, F, checkpoint = run_greedy(problem, step_down=-0.5, step_up=0.1, num_steps=num_steps)
+
+        return ScaledRepair().scale(problem, X)
+
     def __run_nsga2(self, n_iters: int = 50) -> None:
         """Run the nsga2 optimizer.  Make sure calling method invokes the lock to prevent multiple calls.
 
@@ -226,7 +234,8 @@ class State:
             n_iters: How many iterations to run the GA
         """
         if self.instance.algorithm is None:
-            self.instance.algorithm = get_nsga2()
+            X = self.__generate_population_from_greedy(problem=self.instance.fe_problem, pop_size=1_000)
+            self.instance.algorithm = get_nsga2(sampling=X)
             self.instance.algorithm.setup(self.instance.fe_problem, termination=('n_gen', 1_000_000))
 
         X, F, self.instance.algorithm = run_nsga2_iterations(self.instance.algorithm, n_iters=n_iters,

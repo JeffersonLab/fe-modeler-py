@@ -5,6 +5,7 @@ import numpy as np
 import pandas as pd
 from pymoo.algorithms.moo.nsga2 import NSGA2
 from pymoo.core.algorithm import Algorithm
+from pymoo.core.repair import Repair
 from pymoo.operators.crossover.sbx import SBX
 from pymoo.operators.mutation.pm import PM
 from pymoo.operators.sampling.rnd import FloatRandomSampling
@@ -13,17 +14,103 @@ from pymoo.termination import get_termination
 from pymoo.core.problem import ElementwiseProblem
 
 
+class ScaledRepair(Repair):
+    """Fix a solution by scaling all unlocked inputs up or down to meet the energy constraint.
+
+    The Repair class can be used by pymoo's GA algorithms to make generated solutions meet constraints.  Alternatively,
+    this class can also be used to directly repair an initial population outside of the GA algorithm.  I found in
+    external studies that using this repair function throughout the optimization process made everything go much
+    slower.
+    """
+
+    @staticmethod
+    def scale_up(x: np.ndarray, xu: np.ndarray, energy: float, energy_target: float, energy_max: float) -> np.ndarray:
+        """Increase the gradients by a fraction of their headroom to meet the target energy.
+
+        Note: If a cavity gradient is above its upper limit, then that cavity will be scaled down towards the limit.
+
+        Args:
+            x: The current gradients
+            xu: The upper limit on cavity gradients
+            energy: The current linac energy
+            energy_target: The energy level to which we will scale up to meet
+            energy_max: The maximum energy the linac can support
+
+        Returns: The scaled up gradients
+        """
+        headroom_frac_needed = (energy_target - energy) / (energy_max - energy)
+        if headroom_frac_needed > 1:
+            print(f"WARNING: Can't turn cavities up far enough to repair solution. ({energy_target} > {energy_max})")
+            headroom_frac_needed = 1
+        return x + (xu - x) * headroom_frac_needed
+
+    @staticmethod
+    def scale_down(x: np.ndarray, xl: np.ndarray, energy: float, energy_target: float, energy_min: float) -> np.ndarray:
+        """Decrease the gradients by a fraction of their "headroom" to meet the target energy.
+
+        Note: If a cavity gradient is below its lower limit, then that cavity will be scaled up towards the limit.
+
+        Args:
+            x: The current gradients
+            xl: The lower limit on cavity gradients
+            energy: The current linac energy
+            energy_target: The energy level to which we will scale up to meet
+            energy_min: The minimum energy the linac can support
+
+        Returns: The scaled up gradients
+        """
+        headroom_frac_needed = (energy - energy_target) / (energy - energy_min)
+        if headroom_frac_needed > 1:
+            print(f"WARNING: Can't turn cavities down far enough to repair solution. ({energy_target} < {energy_min})")
+        return x - (x - xl) * headroom_frac_needed
+
+    def _do(self, problem: ElementwiseProblem, X, energy_lb: float = 0.5, energy_ub: float = 0.5, **kwargs):
+        for i in range(len(X)):
+
+            # Fix variable bound violations
+            too_low = np.argwhere(X[i, :] < problem.xl).flatten()
+            X[i, too_low] = problem.xl[too_low]
+            too_high = np.argwhere(X[i, :] > problem.xu).flatten()
+            X[i, too_high] = problem.xu[too_high]
+
+            # Calculate the energy of the entire linac, and also the energy that the unlocked cavities make
+            # We can only adjust part of the linac and need to account for that in the scaling.
+            energy_total = problem.calculate_energy(X[i, :], all_x=False)
+            if (energy_total >= problem.energy_init - energy_lb) and (energy_total <= problem.energy_init + energy_ub):
+                continue
+
+            energy_unlocked = problem.calculate_energy(X[i, :], all_x=False, skip_locked=True)
+            # How much energy must the unlocked cavities produce
+            energy_target = problem.energy_init - (energy_total - energy_unlocked)
+
+            if energy_total < problem.energy_init - energy_lb:
+                energy_max = problem.calculate_energy(problem.xu, all_x=False, skip_locked=True)
+                X[i, :] = ScaledRepair.scale_up(x=X[i, :], xu=problem.xu, energy=energy_unlocked,
+                                                energy_target=energy_target, energy_max=energy_max)
+            if energy_total > problem.energy_init + energy_ub:
+                energy_min = problem.calculate_energy(problem.xl, all_x=False, skip_locked=True)
+                X[i, :] = ScaledRepair.scale_down(x=X[i, :], xl=problem.xl, energy=energy_unlocked,
+                                                  energy_target=energy_target, energy_min=energy_min)
+
+        return X
+
+    def scale(self, problem: ElementwiseProblem, X, energy_lb: float = 0.5, energy_ub: float = 0.5, **kwargs):
+        """A public wrapper on the protected _do method."""
+        return self._do(problem=problem, X=X, energy_lb=energy_lb, energy_ub=energy_ub, **kwargs)
+
+
 def get_nsga2(pop_size: int = 100, n_offsprings: int = 100, sbx_prob: float = 0.9, sbx_eta: float = 15,
-              pm_eta: float = 15, eliminate_duplicates: bool = True) -> Algorithm:
+              pm_eta: float = 15, eliminate_duplicates: bool = True, sampling=FloatRandomSampling(), **kwargs) -> Algorithm:
     """Convenience function to create an instance of an NSGA2 optimization algorithm with sensible defaults"""
     return NSGA2(
         pop_size=pop_size,
         n_offsprings=n_offsprings,
-        sampling=FloatRandomSampling(),
+        sampling=sampling,
         crossover=SBX(prob=sbx_prob, eta=sbx_eta),
         mutation=PM(eta=pm_eta),
         eliminate_duplicates=eliminate_duplicates,
-        verbose=True
+        verbose=True,
+        **kwargs
     )
 
 
@@ -98,7 +185,6 @@ def run_greedy(problem, step_down: float, step_up: float, num_steps: int,
     # Try walking cavities down.  At each round (of num_steps) check for the cavity that gives the best reward and turn
     # it down.
     for j in range(num_steps):
-        print(j)
         n_iter += 1
         best = None
         best_out = None
