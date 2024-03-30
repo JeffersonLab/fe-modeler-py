@@ -2,6 +2,7 @@ import math
 from typing import Optional, List, Any, Dict, Tuple
 import os
 import json
+import yaml
 
 import matplotlib
 import matplotlib.pyplot as plt
@@ -10,11 +11,11 @@ import numpy as np
 import onnxruntime as rt
 from matplotlib.figure import Figure
 from pymoo.core.problem import ElementwiseProblem
-import tensorflow as tf
 
 import util
 from cavity import Cavity
 import app_model
+from fe_modeler.model_utils import MinMaxScalerV2
 
 matplotlib.use("QtAgg")
 
@@ -159,14 +160,53 @@ class FEModel:
         self.load_model(self.model_name, self.model_dir)
 
 
-class QuantileLoss(tf.keras.losses.Loss):
-    def __init__(self, quantile=0.5):
-        super().__init__()
-        self.quantile = quantile
+class SQRModelV1(FEModel):
+    """This model does simultaneous quantile regression which uses only a single model for each quantile.
 
-    def __call__(self, y_true, y_pred, sample_weight=None):
-        err = y_true - y_pred
-        return tf.maximum(self.quantile * err, (self.quantile - 1) * err)
+    This class is based around the registry code from the AI_SRF_Operations_FE repo while trying to not use it directly.
+    """
+    def __init__(self, model_name: str, model_dir: str) -> None:
+        self.x_scaler = MinMaxScalerV2()
+        self.y_scaler = MinMaxScalerV2()
+        self.quantiles = [0.159, 0.5, 0.841]
+
+        super().__init__(model_name=model_name, model_dir=model_dir)
+        # self.load_model(model_name, model_dir)
+
+    def load_model(self, model_name: str, model_dir: str) -> None:
+        self.model_name = model_name
+        self.model_dir = f"{model_dir}/{model_name}"
+
+        self.x_scaler.load(f"{self.model_dir}/x_scaler")
+        self.y_scaler.load(f"{self.model_dir}/y_scaler")
+        self.session = rt.InferenceSession(f"{self.model_dir}/onnx_model/model.onnx")
+
+        dl_config_file = f"{self.model_dir}/data_loader/config.yaml"
+        if os.path.exists(dl_config_file):
+            with open(dl_config_file, "r") as f:
+                dl_config = yaml.safe_load(f)
+
+        self.input_names = dl_config["x_columns"]
+        self.output_names = dl_config["y_columns"]
+
+    def predict(self, data):
+        x_scaled = self.x_scaler.forward(data).astype(np.float32)
+        predictions = []
+        for q in self.quantiles:
+            input_dict = {
+                self.session.get_inputs()[0].name: x_scaled,
+                self.session.get_inputs()[1].name: q*np.ones(shape=(x_scaled.shape[0], 1), dtype=np.float32)
+            }
+            output_list = [self.session.get_outputs()[0].name]
+            q_pred = self.session.run(output_list, input_dict)[0]
+            predictions.append(
+                self.y_scaler.reverse(q_pred)
+            )
+
+        pred = predictions[1]
+        uq = (predictions[2] - predictions[0]) / 2
+
+        return pred, uq
 
 
 class TriModelUQ(FEModel):
@@ -251,7 +291,6 @@ class TriModelUQ(FEModel):
         return y
 
 
-
 class FEProblem(ElementwiseProblem):
     def __init__(self, model_name: str, cavities: Dict[str, Cavity],
                  obj_names: Tuple[str] = ('Total N. (rem/h)', 'Total G. (rem/h)', 'Energy Loss (MeV)',
@@ -297,7 +336,6 @@ class FEProblem(ElementwiseProblem):
             self.has_locked = True
             self.locked_index = []
             last_write = None
-            prev = None
             curr = None
             for i in range(len(locked_index)):
 
@@ -371,7 +409,7 @@ class FEProblem(ElementwiseProblem):
         else:
             return self._included_locked(x)
 
-    def evaluate_solution(self, x: np.ndarray, *args, **kwargs) -> Dict[str, List[float]]:
+    def evaluate_solution(self, x: np.ndarray) -> Dict[str, List[float]]:
         """Public method to evaluate a solution along constraints and objectives.
 
         Args:
@@ -421,7 +459,8 @@ class FEProblem(ElementwiseProblem):
         out['G'] = [c0, c1]
         out['F'] = [f0, f1, f2, f3, f4]
 
-    def process_cavities(self, cavities: Dict[str, Cavity], model_inputs: List[str]) -> Dict[str, Any]:
+    @staticmethod
+    def process_cavities(cavities: Dict[str, Cavity], model_inputs: List[str]) -> Dict[str, Any]:
         """Take a set of cavities and returns what is needed for optimization.
 
         Args:
@@ -472,7 +511,9 @@ class FEProblem(ElementwiseProblem):
 
         out = {'opt_cavities': optimization_set, 'gset_init': np.array(gset_init)}
         if len(locked_indices) > 0:
+            # noinspection PyTypedDict
             out['locked_index'] = np.array(locked_indices)
+            # noinspection PyTypedDict
             out['locked_values'] = np.array(locked_values)
         else:
             out['locked_index'] = None
