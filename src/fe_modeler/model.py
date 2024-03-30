@@ -15,7 +15,7 @@ from pymoo.core.problem import ElementwiseProblem
 import util
 from cavity import Cavity
 import app_model
-from fe_modeler.model_utils import MinMaxScalerV2
+from model_utils import MinMaxScalerV2
 
 matplotlib.use("QtAgg")
 
@@ -186,11 +186,11 @@ class SQRModelV1(FEModel):
             with open(dl_config_file, "r") as f:
                 dl_config = yaml.safe_load(f)
 
-        self.input_names = dl_config["x_columns"]
+        self.input_names = [util.convert_epics_to_ced_name(name[0:4]) for name in dl_config["x_columns"]]
         self.output_names = dl_config["y_columns"]
 
     def predict(self, data):
-        x_scaled = self.x_scaler.forward(data).astype(np.float32)
+        x_scaled = self.x_scaler.forward(data).astype(np.float32).reshape(-1, len(self.input_names))
         predictions = []
         for q in self.quantiles:
             input_dict = {
@@ -305,7 +305,8 @@ class FEProblem(ElementwiseProblem):
         self.all_cavities = cavities
 
         # self.model = FEModel(model_name=model_name, model_dir=util.MODEL_DIR)
-        self.model = TriModelUQ(model_name=model_name, model_dir=util.MODEL_DIR)
+        # self.model = TriModelUQ(model_name=model_name, model_dir=util.MODEL_DIR)
+        self.model = SQRModelV1(model_name=model_name, model_dir=util.MODEL_DIR)
         self.cavity_config = self.process_cavities(cavities, self.model.input_names)
         self.optimization_set = self.cavity_config['opt_cavities']
         self.x_init = self.cavity_config['gset_init']
