@@ -233,8 +233,8 @@ class SolutionDetailPanel(FEWidget):
         if self.relative:
             label_text = "Gradient Change (MV/m)"
             x = x - x_init
-            xmin = solution_info['xl'][0] - x_init[0]
-            xmax = solution_info['xu'][0] - x_init[0]
+            xmin = np.min(solution_info['xl'] - x_init)
+            xmax = np.max(solution_info['xu'] - x_init)
 
         # Figure out which zones are going to be displayed
         # TODO: Make this figure out which linac number to use
