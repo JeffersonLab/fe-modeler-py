@@ -237,7 +237,9 @@ class SolutionDetailPanel(FEWidget):
             xmax = solution_info['xu'][0] - x_init[0]
 
         # Figure out which zones are going to be displayed
-        zones = [convert_epics_to_ced_name(z, is_zone=True) for z in sorted(get_all_zones_epicsnames(1))]
+        # TODO: Make this figure out which linac number to use
+        # zones = [convert_epics_to_ced_name(z, is_zone=True) for z in sorted(get_all_zones_epicsnames(1))]
+        zones = [convert_epics_to_ced_name(z, is_zone=True) for z in sorted(get_all_zones_epicsnames(2))]
 
         bars_per_chart = 8
         x_ticks = np.arange(1, bars_per_chart + 1)
@@ -560,7 +562,11 @@ class RunWidget(FEWidget):
                 prediction = solutions['solution_outputs'][index]
                 ndx = solutions['output_names']
 
-                text = "## CAPUT commands for modeled PVs ##\n"
+                text = "## recovery utility commands for modeled PVs ##\n"
+                for i in range(len(solution)):
+                    text += f"recover -w {cavity[i]}:{solution[i]}\n"
+
+                text += "\n\n## CAPUT commands for modeled PVs ##\n"
                 for i in range(len(solution)):
                     text += f"caput {convert_ced_to_epics_name(cavity[i])}GSET {solution[i]}\n"
 
@@ -599,7 +605,7 @@ class InputWidget(FEWidget):
 
         # Set up the input fields.
         self.linac_selector = QComboBox()
-        self.linac_selector.addItems(["NL", "SL"])
+        self.linac_selector.addItems(["SL", "NL"])
 
         self.date_selector = QDateTimeEdit(QDateTime.currentDateTime())
         self.date_selector.setDisplayFormat("yyyy-MM-dd HH:mm:ss")
