@@ -27,7 +27,9 @@ class State:
             self.save_dir = os.path.join(self.app_dir, "saves")
             # self.model_name: str = 'my_model'
             # self.model_name: str = 'uq_model_all_cavities_all_detectors_231216'
-            self.model_name: str = 'sqr_run-03_21_24'
+            # self.model_name: str = 'sqr_run-03_21_24'
+            self.model_name: str = 'sqr_two_layer_run-03_31_24'
+            # self.model_name: str = 'sqr_four_layer_run-04_01_24'
             self.linac: Optional[str] = None
             self.mya_deployment: Optional[str] = None
             self.config_datetime: Optional[datetime] = None
