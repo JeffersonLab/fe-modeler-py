@@ -562,9 +562,46 @@ class RunWidget(FEWidget):
                 prediction = solutions['solution_outputs'][index]
                 ndx = solutions['output_names']
 
-                text = "## recovery utility commands for modeled PVs ##\n"
-                for i in range(len(solution)):
-                    text += f"recover -w {cavity[i]}:{solution[i]}\n"
+                # Sort the cavities by the largest change
+                cavity_deltas = solution - solutions['input_init']
+                ordered_cavities = []
+                ordered_gradient = []
+                ordered_deltas = []
+                for i in np.argsort(cavity_deltas):
+                    ordered_cavities.append(cavity[i])
+                    ordered_gradient.append(solution[i])
+                    ordered_deltas.append(cavity_deltas[i])
+
+                min_delta = -0.5
+                small_banner = False
+                cavities = State().get_cavities()
+                text = "## Bash commands for modeled PVs ##\n"
+                for i in range(len(ordered_cavities)):
+                    cav_name = ordered_cavities[i]
+                    cav_gradient = ordered_gradient[i]
+                    cav_delta = ordered_deltas[i]
+
+                    if cav_delta >= min_delta:
+                        if not small_banner:
+                            small_banner = True
+                            text += f"read -p 'Press enter to run all changes < {min_delta}'\n"
+
+                    if cavities[cav_name].cavity_type in ("C100", "C75"):
+                        cmd = f"caput {convert_ced_to_epics_name(cav_name)}GSET {cav_gradient}"
+                    else:
+                        cmd = f"recover -w {cav_name}:{cav_gradient}"
+                    if cav_delta >= min_delta:
+                        cmd += " &"
+
+                    text += f"# {cav_name} delta = {cav_delta:4f}\n"
+                    text += f"echo {cmd}\n"
+                    text += f"{cmd}\n"
+
+                    if cav_delta < min_delta:
+                        text += "sleep 10\n"
+                        text += "read -p 'Press enter to continue'\n"
+
+                    text += "\n"
 
                 text += "\n\n## CAPUT commands for modeled PVs ##\n"
                 for i in range(len(solution)):

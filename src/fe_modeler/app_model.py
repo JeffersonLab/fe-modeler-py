@@ -1,5 +1,6 @@
 import json
 import os.path
+from copy import deepcopy
 from datetime import datetime
 from threading import Lock
 from typing import Dict, Optional, Any, Tuple
@@ -28,8 +29,9 @@ class State:
             # self.model_name: str = 'my_model'
             # self.model_name: str = 'uq_model_all_cavities_all_detectors_231216'
             # self.model_name: str = 'sqr_run-03_21_24'
-            self.model_name: str = 'sqr_two_layer_run-03_31_24'
+            # self.model_name: str = 'sqr_two_layer_run-03_31_24'
             # self.model_name: str = 'sqr_four_layer_run-04_01_24'
+            self.model_name: str = '050924-gradscan-only_cryorange1'
             self.linac: Optional[str] = None
             self.mya_deployment: Optional[str] = None
             self.config_datetime: Optional[datetime] = None
@@ -262,6 +264,11 @@ class State:
     def is_fe_problem_ready(self):
         with self.lock:
             return self.instance.fe_problem_ready
+
+    def get_cavities(self):
+        with self.lock:
+            # Return a deep copy so that we don't accidentally change it or end up with other race condition
+            return deepcopy(self.instance.fe_problem.all_cavities)
 
     def set_selected_solution(self, index: int):
         with self.lock:

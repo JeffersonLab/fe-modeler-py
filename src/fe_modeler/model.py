@@ -1,4 +1,5 @@
 import math
+from copy import copy
 from typing import Optional, List, Any, Dict, Tuple
 import os
 import json
@@ -32,7 +33,7 @@ class FEModel:
         self.load_model(model_name, model_dir)
 
     def load_model(self, model_name: str, model_dir: str) -> None:
-        self.model_dir = f"{model_dir}/{model_name}"
+        self.model_dir = copy(f"{model_dir}/{model_name}")
         self.model_name = model_name
         self.model_file = f"{self.model_dir}/model.onnx"
 
@@ -209,6 +210,54 @@ class SQRModelV1(FEModel):
         return pred, uq
 
 
+class SQRModelV2(SQRModelV1):
+    def __init__(self, model_name: str, model_dir: str) -> None:
+        super().__init__(model_name=model_name, model_dir=model_dir)
+
+    def load_model(self, model_name: str, model_dir: str) -> None:
+        self.model_name = model_name
+        self.model_dir = os.path.join(model_dir, model_name)
+
+        self.x_scaler.load(os.path.join(self.model_dir, "x_scaler"))
+        self.y_scaler.load(os.path.join(self.model_dir, "y_scaler"))
+        self.session = rt.InferenceSession(os.path.join(self.model_dir, "model", "model.onnx"))
+
+        # These are initialized as None in base class constructor which calls load_model
+        self.input_names = []
+        self.output_names = []
+
+        in_file = os.path.join(self.model_dir, "input_columns.csv")
+        out_file = os.path.join(self.model_dir, "output_columns.csv")
+        if os.path.exists(in_file):
+            with open(in_file, "r") as f:
+                for line in f.readlines():
+                    self.input_names.append(line.strip())
+        if os.path.exists(out_file):
+            with open(out_file, "r") as f:
+                for line in f.readlines():
+                    self.output_names.append(line.strip())
+
+    def predict(self, data):
+        # x_scaled = self.x_scaler.forward(data).astype(np.float32).reshape(-1, len(self.input_names))
+        x_scaled = self.x_scaler.forward(data).astype(np.float32).reshape(-1, len(self.input_names))
+        predictions = []
+        for q in self.quantiles:
+            input_dict = {
+                self.session.get_inputs()[0].name: x_scaled,
+                self.session.get_inputs()[1].name: q*np.ones(shape=(x_scaled.shape[0], 1), dtype=np.float32)
+            }
+            output_list = [self.session.get_outputs()[0].name]
+            q_pred = self.session.run(output_list, input_dict)[0]
+            predictions.append(
+                self.y_scaler.reverse(q_pred)
+            )
+
+        pred = predictions[1]
+        uq = (predictions[2] - predictions[0]) / 2
+
+        return pred, uq
+
+
 class TriModelUQ(FEModel):
     """This is a model that uses three underlying models to provide a prediction array and two arrays representing UQ.
 
@@ -291,6 +340,81 @@ class TriModelUQ(FEModel):
         return y
 
 
+class SQRModelPerDetector(FEModel):
+
+    def __init__(self, model_name: str, model_dir: str) -> None:
+        self.models = {}
+        self.inputs_per_model = {}
+        self.input_indices_per_model = {}
+        self.outputs_per_model = {}
+        self.output_indices_per_model = {}
+
+        super().__init__(model_name=model_name, model_dir=model_dir)
+
+    def load_model(self, model_name: str, model_dir: str):
+        self.model_name = model_name
+        self.model_dir = os.path.join(model_dir, model_name)
+        self.output_names = []
+        self.input_names = []
+
+        # This type of model needs to accept possibly more inputs than its component models will use.
+        with open(os.path.join(self.model_dir, 'input_names.txt'), 'r') as f:
+            self.input_names = [name.strip() for name in f.readlines()]
+
+        for mod_name in os.listdir(self.model_dir):
+            if not mod_name.startswith("model_detector_"):
+                continue
+            self.models[mod_name] = SQRModelV2(model_name=mod_name, model_dir=self.model_dir)
+
+            # Track the input/output names for each model
+            self.output_names += self.models[mod_name].output_names
+            self.outputs_per_model[mod_name] = self.models[mod_name].output_names
+            self.inputs_per_model[mod_name] = self.models[mod_name].input_names
+
+        # Make a sorted unique input list for easy displays
+        self.input_names = sorted(list(set(self.input_names)))
+        self.output_names = sorted(list(set(self.output_names)))
+
+        # Check that we the model outputs includes all the component outputs.  Similar for the inputs.
+        for mod_name in self.models:
+            for output in self.models[mod_name].output_names:
+                if output not in self.output_names:
+                    raise ValueError(
+                        f"{model_name}: component model {mod_name} has output '{output}' not listed in output_names.")
+            for input_name in self.models[mod_name].input_names:
+                if input_name not in self.input_names:
+                    raise ValueError(
+                        f"{model_name}: component model {mod_name} has input '{input_name}' not listed in input_names.")
+
+        # Figure out the index mapping from the global model's inputs/outputs to each individual model
+        for mod_name in self.models.keys():
+            input_indices = [-1] * len(self.models[mod_name].input_names)
+            output_indices = [-1] * len(self.models[mod_name].output_names)
+            for idx, input_name in enumerate(self.inputs_per_model[mod_name]):
+                input_indices[idx] = self.input_names.index(input_name)
+            for idx, output_name in enumerate(self.outputs_per_model[mod_name]):
+                output_indices[idx] = self.output_names.index(output_name)
+
+            self.input_indices_per_model[mod_name] = input_indices
+            self.output_indices_per_model[mod_name] = output_indices
+
+        self.input_names = [util.convert_epics_to_ced_name(name[0:4]) for name in self.input_names]
+
+    def predict(self, data):
+        outputs = np.zeros(shape=(1, len(self.output_names))) - 10000
+        uqs = np.zeros(shape=(1, len(self.output_names))) - 10000
+        for mod_name in self.models.keys():
+            input_indices = self.input_indices_per_model[mod_name]
+            output_indices = self.output_indices_per_model[mod_name]
+            input_data = data[input_indices]
+            pred, uq = self.models[mod_name].predict(input_data)
+            for idx in range(pred.shape[1]):
+                outputs[0][output_indices[idx]] = pred[0][idx]
+                uqs[0][output_indices[idx]] = uq[0][idx]
+
+        return outputs, uqs
+
+
 class FEProblem(ElementwiseProblem):
     def __init__(self, model_name: str, cavities: Dict[str, Cavity],
                  obj_names: Tuple[str] = ('Total N. (rem/h)', 'Total G. (rem/h)', 'Energy Loss (MeV)',
@@ -306,7 +430,8 @@ class FEProblem(ElementwiseProblem):
 
         # self.model = FEModel(model_name=model_name, model_dir=util.MODEL_DIR)
         # self.model = TriModelUQ(model_name=model_name, model_dir=util.MODEL_DIR)
-        self.model = SQRModelV1(model_name=model_name, model_dir=util.MODEL_DIR)
+        # self.model = SQRModelV1(model_name=model_name, model_dir=util.MODEL_DIR)
+        self.model = SQRModelPerDetector(model_name=model_name, model_dir=util.MODEL_DIR)
         self.cavity_config = self.process_cavities(cavities, self.model.input_names)
         self.optimization_set = self.cavity_config['opt_cavities']
         self.x_init = self.cavity_config['gset_init']
