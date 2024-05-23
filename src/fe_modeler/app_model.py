@@ -31,7 +31,9 @@ class State:
             # self.model_name: str = 'sqr_run-03_21_24'
             # self.model_name: str = 'sqr_two_layer_run-03_31_24'
             # self.model_name: str = 'sqr_four_layer_run-04_01_24'
-            self.model_name: str = '050924-gradscan-only_cryorange1'
+            # self.model_name: str = '050924-gradscan-only_cryorange1'
+            # self.model_name: str = "032924_gradscan_demos_may9-14_cryorange1"
+            self.model_name: str = "032924_gradscan_demos_may9-19_cryorange1"
             self.linac: Optional[str] = None
             self.mya_deployment: Optional[str] = None
             self.config_datetime: Optional[datetime] = None
