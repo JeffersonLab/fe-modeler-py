@@ -1,0 +1,22 @@
+batch_size: 256
+epochs: 500
+input_size: 8
+kernel_regularizers:
+- l2: 4.0e-05
+  name: l2
+- l2: 4.0e-05
+  name: l2
+layer_activations:
+- leaky_relu
+- leaky_relu
+layer_dropouts:
+- 0.4
+- 0
+layers:
+- 550
+- 2
+learning_rate: 0.0003
+optimizer: adam
+optimizer_kwargs:
+  learning_rate: 0.003
+random_seed: 43

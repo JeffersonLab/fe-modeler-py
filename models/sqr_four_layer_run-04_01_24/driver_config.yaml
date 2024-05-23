@@ -1,0 +1,15 @@
+loader:
+  config:
+    filepaths: AI_SRF_Operations_FE/.idea/rf_ndx_nl_2023-12-01-daq.csv
+  id: continuous_loader_to_pandas_v2
+model_id: simultaneous_qr_v1
+model_location: AI_SRF_Operations_FE/configs/sample_model_config_v2.yaml
+run_path: AI_SRF_Operations_FE/saved_runs/sqr_four_layer_run-04_01_24/
+train_data_file: AI_SRF_Operations_FE/.idea/mar29_90percent.csv
+val_data_file: AI_SRF_Operations_FE/.idea/mar29_10percent.csv
+x_scaler:
+  config:
+    axis: null
+  id: min_max_scaler_v2
+y_scaler:
+  id: min_max_scaler_v2

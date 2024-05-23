@@ -1,0 +1,19 @@
+batch_size: 2048
+epochs: 500
+input_size: 200
+kernel_regularizers:
+- l1: 0.0005
+  name: l1
+- null
+layer_activations:
+- relu
+- leaky_relu
+layer_dropouts:
+- 0.1
+- 0
+layers:
+- 550
+- 26
+learning_rate: 0.0003
+optimizer: Adam
+random_seed: 42
