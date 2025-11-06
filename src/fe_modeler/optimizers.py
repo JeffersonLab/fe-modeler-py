@@ -99,7 +99,7 @@ class ScaledRepair(Repair):
         return self._do(problem=problem, X=X, energy_lb=energy_lb, energy_ub=energy_ub, **kwargs)
 
 
-def get_nsga2(pop_size: int = 100, n_offsprings: int = 100, sbx_prob: float = 0.9, sbx_eta: float = 15,
+def get_nsga2(pop_size: int = 1000, n_offsprings: int = 1000, sbx_prob: float = 0.9, sbx_eta: float = 15,
               pm_eta: float = 15, eliminate_duplicates: bool = True, sampling=FloatRandomSampling(), **kwargs) -> Algorithm:
     """Convenience function to create an instance of an NSGA2 optimization algorithm with sensible defaults"""
     return NSGA2(

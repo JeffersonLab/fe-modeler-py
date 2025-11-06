@@ -1,4 +1,5 @@
 import json
+import numpy as np
 from datetime import datetime
 from typing import Dict, Optional, Any
 
@@ -13,12 +14,15 @@ from util import convert_ced_to_epics_name
 class Cavity:
 
     def __init__(self, name: str, epics_name: str, gset: float, odvh: float, drvh: float,
-                 lower: Optional[float], upper: Optional[float], cavity_type: str, locked: bool = False, connect=False):
+                 lower: Optional[float], upper: Optional[float], cavity_type: str, locked: bool = False, connect=False,
+                 trip_offset: Optional[float] = None, trip_slope: Optional[float] = None):
         self.name = name
         self.epics_name = epics_name
         self.gset = float(gset)
         self.lower = lower
         self.upper = upper
+        self.trip_offset = float(trip_offset) if trip_offset is not None else None
+        self.trip_slope = float(trip_slope) if trip_slope is not None else None
 
         self.locked = locked
         if self.gset == 0:
@@ -118,6 +122,15 @@ class Cavity:
     def calculate_energy(self, gradient: float):
         return self.length * gradient
 
+    def calculate_trip_rate(self, gradient: Optional[float] = None):
+        if gradient is None:
+            gradient = self.gset
+        if gradient <= 0 or self.trip_slope is None or self.trip_offset is None or self.trip_slope <= 0 :
+            return 0.0
+        else:
+            return np.exp(self.trip_slope * (gradient - self.trip_offset)) / 8.0
+
+
     @staticmethod
     def get_pv(pv):
         """Get the PV value or raise an exception."""
@@ -137,14 +150,16 @@ class CavityEncoder(json.JSONEncoder):
         if isinstance(obj, Cavity):
             return {"name": obj.name, "epics_name": obj.epics_name, "gset": obj.gset, "gset_lower": obj.lower,
                     "gset_upper": obj.upper, "odvh": obj.odvh, "drvh": obj.drvh, "locked": obj.locked,
-                    "cavity_type": obj.cavity_type}
+                    "cavity_type": obj.cavity_type, 'trip_slope': obj.trip_slope, 'trip_offset': obj.trip_offset}
         return json.JSONEncoder.default(self, obj)
 
 
 def make_cavity_from_config(cfg: Dict[str, Any]) -> Cavity:
+    trip_slope = cfg['trip_slope'] if 'trip_slope' in cfg else None
+    trip_offset = cfg['trip_offset'] if 'trip_offset' in cfg else None
     return Cavity(name=cfg['name'], epics_name=cfg['epics_name'], gset=cfg['gset'], odvh=cfg['odvh'], drvh=cfg['drvh'],
                   lower=cfg['gset_lower'], upper=cfg['gset_upper'], locked=cfg['locked'],
-                  cavity_type=cfg['cavity_type'])
+                  cavity_type=cfg['cavity_type'], trip_slope=trip_slope, trip_offset=trip_offset)
 
 
 def make_cavity(mya_df: pd.DataFrame, element: dict, lower_range: Optional[float],
@@ -174,6 +189,8 @@ def make_cavity(mya_df: pd.DataFrame, element: dict, lower_range: Optional[float
         locked = True
     if gset == 0:
         locked = True
+    trip_offset = element["properties"]["TripOffset"] if "TripOffset" in element["properties"].keys() else None
+    trip_slope = element["properties"]["TripSlope"] if "TripSlope" in element["properties"].keys() else None
 
     lb = lower_range
     if lb is not None:
@@ -186,7 +203,7 @@ def make_cavity(mya_df: pd.DataFrame, element: dict, lower_range: Optional[float
             ub = odvh
 
     return Cavity(name=name, epics_name=epics_name, gset=gset, odvh=odvh, drvh=drvh, lower=lb, upper=ub,
-                  cavity_type=cavity_type, locked=locked)
+                  cavity_type=cavity_type, locked=locked, trip_slope=trip_slope, trip_offset=trip_offset)
 
 
 def generate_cavities(date: datetime, linac_name: str = "NL", deployment: str = "ops", lower: Optional[float] = None,
