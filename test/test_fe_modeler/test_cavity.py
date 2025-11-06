@@ -86,6 +86,35 @@ class TestCavity(TestCase):
         self.assertNotEqual(c1, c4)
         self.assertEqual(c1, c5)
 
+    def test_calculate_trip_rate1(self):
+        # Test that a cavity without trip model parameters always return 0 trips per shift
+        cav = Cavity(name="1L22-1", epics_name="R1M1", gset=10.1, odvh=11.1, drvh=11.2, lower=0.5, upper=21.2,
+                     cavity_type="C25")
+        exp = 0
+        self.assertEqual(exp, cav.calculate_trip_rate())
+        self.assertEqual(exp, cav.calculate_trip_rate(10))
+        self.assertEqual(exp, cav.calculate_trip_rate(-1))
+
+    def test_calculate_trip_rate2(self):
+        # Test that a cavity with trip model parameters returns the expected trips per shift
+        cav = Cavity(name="1L22-1", epics_name="R1M1", gset=10.1, odvh=11.1, drvh=11.2, lower=0.5, upper=21.2,
+                     cavity_type="C25", trip_slope=5, trip_offset=10)
+        # Uses cavity's gradient of 10.1
+        exp = 0.20609015883751566
+        result = cav.calculate_trip_rate()
+        self.assertEqual(exp, result)
+        # Should be one trip per shift when gradient is at trip_offset.  Converted to per hour from per eight-hours.
+        exp = 0.125
+        result = cav.calculate_trip_rate(10)
+        self.assertEqual(exp, result)
+        exp = 0
+        result = cav.calculate_trip_rate(0)
+        self.assertEqual(exp, result)
+        exp = 2753.3082243508397
+        result = cav.calculate_trip_rate(12)
+        self.assertEqual(exp, result)
+
+
     def test_make_cavity1(self):
         # Test that a basic cavity creation works.  No upper or lower range defined, just whatever the cavity could
         # support based on the control system settings

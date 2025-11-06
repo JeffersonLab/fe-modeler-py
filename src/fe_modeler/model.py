@@ -418,8 +418,11 @@ class SQRModelPerDetector(FEModel):
 class FEProblem(ElementwiseProblem):
     def __init__(self, model_name: str, cavities: Dict[str, Cavity],
                  obj_names: Tuple[str] = ('Total N. (rem/h)', 'Total G. (rem/h)', 'Energy Loss (MeV)',
-                                          'Avg. Neutron IQR', 'Avg. Gamma IQR'),
-                 n_obj: int = 5, n_ieq_constr: int = 2,
+                                          'Avg. Neutron IQR', 'Avg. Gamma IQR', 'Arc Trip Rate (trip/h)'),
+                 n_obj: int = 6, n_ieq_constr: int = 3,
+                 # obj_names: Tuple[str] = ('Total N. (rem/h)', 'Total G. (rem/h)', 'Energy Loss (MeV)',
+                 #                          'Arc Trip Rate (trip/h)'),
+                 # n_obj: int = 4, n_ieq_constr: int = 3,
                  max_energy_gain: float = 0.5, max_energy_loss: float = 0.5):
 
         if len(obj_names) != n_obj:
@@ -485,6 +488,15 @@ class FEProblem(ElementwiseProblem):
 
             self.locked_values = locked_values.copy()
 
+        # Trip rate calculation can be expensive.  Better to use optimized numpy arrays than a loop.
+        self.cavity_trip_slopes = np.ones(shape=(200,)) * -np.inf
+        self.cavity_trip_offsets = -np.ones(shape=(200,))
+        for idx, cav in enumerate(self.cavity_config['all_input_names']):
+            if self.all_cavities[cav].trip_slope is not None:
+                self.cavity_trip_slopes[idx] = self.all_cavities[cav].trip_slope
+            if self.all_cavities[cav].trip_offset is not None:
+                self.cavity_trip_offsets[idx] = self.all_cavities[cav].trip_offset
+
         # Save the initial input
         self.x_init_all = self._included_locked(self.x_init)
         self.energy_init = self.calculate_energy(self.x_init_all, True)
@@ -520,6 +532,26 @@ class FEProblem(ElementwiseProblem):
             total_energy += self.all_cavities[name].calculate_energy(float(x_all[idx]))
 
         return total_energy
+
+    def calculate_trip_rate(self, x: np.ndarray, all_x: bool = False) -> float:
+        """Calculate the trip rate per eight-hour shift for the linac"""
+
+        if all_x:
+            x_all = x
+        else:
+            x_all = self.get_full_x(x)
+
+        n_gradients = len(x_all)
+        n_cavs = len(self.cavity_config['all_input_names'])
+        if n_gradients != n_cavs:
+            raise ValueError(f"Trip rate calculation requires equal number gradients ({n_gradients}) and cavities"
+                             f" ({n_cavs})")
+
+        # This gives back the trip rate in trips per shift
+        trip_rate = np.sum(np.exp(self.cavity_trip_slopes * (x_all - self.cavity_trip_offsets)))
+
+        return trip_rate / 8.0
+
 
     def _included_locked(self, x: np.ndarray) -> np.ndarray:
         """Make a copy that includes the locked values inserted as needed"""
@@ -569,6 +601,7 @@ class FEProblem(ElementwiseProblem):
         f0 = np.sum(n_rad)  # Total neutron dose
         f1 = np.sum(g_rad)  # Total gamma dose
         f2 = -energy_delta  # Total energy gain change, negative to minimize the loss of energy gain
+        f5 = self.calculate_trip_rate(x_all, all_x=True)
 
         if uq is None:
             # If the model does not supply UQ information, then set the UQ at zero
@@ -581,9 +614,12 @@ class FEProblem(ElementwiseProblem):
 
         c0 = -self.max_energy_loss - energy_delta  # <=0  Don't drop total energy gain by more than max loss
         c1 = energy_delta - self.max_energy_gain  # <=0  Don't raise total energy gain by more than max gain.
+        c2 = f5 - 10.0
 
-        out['G'] = [c0, c1]
-        out['F'] = [f0, f1, f2, f3, f4]
+        out['G'] = [c0, c1, c2]
+        out['F'] = [f0, f1, f2, f3, f4, f5]
+        # out['G'] = [c0, c1, c2]
+        # out['F'] = [f0, f1, f2, f5]
 
     @staticmethod
     def process_cavities(cavities: Dict[str, Cavity], model_inputs: List[str]) -> Dict[str, Any]:
